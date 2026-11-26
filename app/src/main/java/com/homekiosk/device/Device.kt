@@ -1,0 +1,274 @@
+package com.homekiosk.device
+
+import android.content.Context
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import com.homekiosk.BuildConfig
+import com.homekiosk.ambient.AmbientController
+import com.homekiosk.data.KioskSettings
+import com.homekiosk.data.SettingsStore
+import com.homekiosk.data.SpeechSource
+import com.homekiosk.ha.HaClient
+import com.homekiosk.ha.KioskSnapshot
+import com.homekiosk.kiosk.Kiosk
+import com.homekiosk.screen.ScreenController
+import com.homekiosk.screen.ScreenPhase
+import com.homekiosk.ui.MainActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+/** What the activity offers while it is on screen: the web view and the window. */
+interface KioskHost {
+    fun loadUrl(url: String)
+    fun reload()
+    fun clearCache()
+    fun clearWebStorage()
+    fun clearCookies()
+    fun evaluateJavascript(code: String)
+    /** JPEG of the window, or null when it can't be captured. Call from a worker thread. */
+    fun screenshotJpeg(): ByteArray?
+    fun moveToBack()
+    fun restart()
+    fun close()
+}
+
+/** The last thing the tablet said or tried to say, for the settings page. */
+data class SpeechResult(val text: String, val via: String, val error: String? = null)
+
+/**
+ * The one object Home Assistant (through the MQTT bridge), the service and the UI act on. Lives in the Application;
+ * the activity attaches as [KioskHost] while it is on screen. Anything that touches views runs on the main thread.
+ */
+class Device(private val context: Context, private val scope: CoroutineScope, val settings: SettingsStore, val kiosk: Kiosk) {
+    private val main = Handler(Looper.getMainLooper())
+    private val facts = DeviceFacts(context)
+    val sounds = Sounds(context)
+    val ha = HaClient(settings.settings)
+    private val _motion = MutableSharedFlow<Long>(extraBufferCapacity = 8)
+    /** Emits (elapsed-realtime ms) whenever the front camera sees movement, whether or not it wakes the screen. */
+    val motion: SharedFlow<Long> = _motion.asSharedFlow()
+    val ambient: AmbientController = AmbientController(context, settings.settings, onWake = { reason -> screen.wake(reason) }, onMotion = { _motion.tryEmit(it) })
+    val screen: ScreenController = ScreenController(context, scope, settings.settings, kiosk, ambient)
+
+    private val _currentUrl = MutableStateFlow("")
+    val currentUrl: StateFlow<String> = _currentUrl.asStateFlow()
+    private val _overlayMessage = MutableStateFlow("")
+    val overlayMessage: StateFlow<String> = _overlayMessage.asStateFlow()
+    /** Maintenance mode: the page is shown but touches are ignored. */
+    private val _maintenanceMode = MutableStateFlow(false)
+    val maintenanceMode: StateFlow<Boolean> = _maintenanceMode.asStateFlow()
+    /** Settings opened by the corner gesture. */
+    val openSettings = MutableStateFlow(false)
+    private val _lastSpeech = MutableStateFlow<SpeechResult?>(null)
+    val lastSpeech: StateFlow<SpeechResult?> = _lastSpeech.asStateFlow()
+    /** Bumped whenever something an entity shows may have changed; the MQTT bridge republishes the state. */
+    val stateVersion = MutableStateFlow(0L)
+
+    @Volatile private var host: KioskHost? = null
+    /** A URL asked for while no activity was on screen; loaded as soon as one attaches. */
+    @Volatile private var pendingUrl: String? = null
+
+    val isOnScreen: Boolean get() = host != null
+
+    init {
+        // The tablet engine (Google's when installed) is started once and follows the setting, so its voices are
+        // listed in Settings and the first spoken line doesn't wait for it.
+        scope.launch {
+            settings.settings.map { it.tabletTtsEngine }.distinctUntilChanged().collect { sounds.selectEngine(it) }
+        }
+    }
+
+    fun attach(h: KioskHost) {
+        host = h
+        pendingUrl?.let { pendingUrl = null; onMain { h.loadUrl(it) } }
+    }
+
+    fun detach(h: KioskHost) {
+        if (host === h) host = null
+    }
+
+    fun onPageChanged(url: String) {
+        _currentUrl.value = url
+        touch()
+    }
+
+    fun dismissOverlayMessage() {
+        _overlayMessage.value = ""
+    }
+
+    private fun touch() {
+        stateVersion.value++
+    }
+
+    // ---- state ----------------------------------------------------------------------------------------------------
+
+    fun snapshot(): KioskSnapshot {
+        val s = settings.settings.value
+        val sc = screen.state.value
+        val battery = facts.battery()
+        return KioskSnapshot(
+            screenOn = sc.screenOn,
+            screensaver = sc.phase == ScreenPhase.SCREENSAVER,
+            motionDetection = s.motionDetection,
+            maintenance = _maintenanceMode.value,
+            kioskMode = s.kioskMode,
+            brightnessPct = s.screenBrightness,
+            screensaverBrightnessPct = s.screensaverBrightness,
+            screensaverTimerSec = s.screensaverAfterSec,
+            screenOffTimerSec = s.screenOffAfterSec,
+            volumePct = sounds.volumePercent(),
+            url = _currentUrl.value,
+            batteryPct = battery.level,
+            batteryTempC = battery.temperatureC,
+            plugged = battery.plugged,
+            illuminance = ambient.lux(),
+            ip = facts.ip4(),
+            wakeReason = sc.wakeReason,
+            appVersion = BuildConfig.VERSION_NAME,
+        )
+    }
+
+    // ---- switches and numbers (Home Assistant entities and the settings page) ----------------------------------------
+
+    fun setScreen(on: Boolean) = if (on) screen.wake("Home Assistant") else screen.screenOff()
+    fun setScreensaver(on: Boolean) = if (on) screen.startScreensaver() else screen.stopScreensaver()
+    fun setMotionDetection(on: Boolean) = settings.update { it.copy(motionDetection = on) }
+    fun setMaintenance(on: Boolean) { _maintenanceMode.value = on; touch() }
+    fun setKioskMode(on: Boolean) = settings.update { it.copy(kioskMode = on) }
+    fun setBrightness(percent: Int) = settings.update { it.copy(screenBrightness = percent) }
+    fun setScreensaverBrightness(percent: Int) = settings.update { it.copy(screensaverBrightness = percent) }
+    fun setScreensaverTimer(seconds: Int) = settings.update { it.copy(screensaverAfterSec = seconds) }
+    fun setScreenOffTimer(seconds: Int) = settings.update { it.copy(screenOffAfterSec = seconds) }
+    fun setVolume(percent: Int) { sounds.setVolume(percent); touch() }
+
+    // ---- the page -------------------------------------------------------------------------------------------------
+
+    fun loadUrl(url: String) {
+        val u = url.trim()
+        if (!u.startsWith("http://") && !u.startsWith("https://")) {
+            Log.w(TAG, "only http(s) pages are shown, got: ${u.take(80)}")
+            return
+        }
+        val h = host
+        if (h == null) {
+            pendingUrl = u
+            toForeground()
+        } else {
+            onMain { h.loadUrl(u) }
+        }
+        screen.wake("page change")
+    }
+
+    fun loadStartUrl() {
+        val url = settings.settings.value.startUrl
+        if (url.isNotBlank()) loadUrl(url)
+    }
+
+    fun refresh() = onMain { host?.reload() }
+    fun clearCache() = onMain { host?.clearCache() }
+
+    /** Cache, web storage and cookies: logs out of Home Assistant in the page. */
+    fun clearSiteData() = onMain { host?.let { it.clearCache(); it.clearWebStorage(); it.clearCookies() } }
+
+    fun restartApp() = onMain { host?.restart() ?: toForeground() }
+    fun exitApp() = onMain { host?.close() }
+
+    /** False when the tablet can't be rebooted (not device owner). */
+    fun reboot(): Boolean = kiosk.reboot()
+
+    fun toForeground() {
+        screen.wake("Home Assistant")
+        val intent = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        runCatching { context.startActivity(intent) }.onFailure { Log.w(TAG, "can't come to the foreground: ${it.message}") }
+    }
+
+    fun toBackground() = onMain { host?.moveToBack() }
+
+    // ---- sound and speech -------------------------------------------------------------------------------------------
+
+    /**
+     * Speaks [text]. *Tablet engine*: the tablet's own text-to-speech (Google's when installed) with the voice, rate and
+     * pitch from Settings. *Home Assistant engine*: Home Assistant renders the audio (Google Translate, Google Cloud,
+     * Home Assistant Cloud...) and the tablet plays it, falling back to the tablet engine when that fails.
+     */
+    fun speak(text: String) {
+        val line = text.trim()
+        if (line.isEmpty()) return
+        screen.wake("speech")
+        scope.launch(Dispatchers.IO) {
+            val s = settings.settings.value
+            val useHa = s.speechSource == SpeechSource.HOME_ASSISTANT && s.ttsEngine.isNotBlank() && s.haToken.isNotBlank()
+            if (useHa) {
+                try {
+                    val url = ha.ttsAudioUrl(line)
+                    _lastSpeech.value = SpeechResult(line, "Home Assistant (${s.ttsEngine})")
+                    onMain {
+                        // tts_get_url answers before the engine has rendered; a failed render shows up as the audio URL
+                        // failing to play (HTTP 500), so the fallback hangs off the player.
+                        sounds.playUrl(url) {
+                            Log.w(TAG, "Home Assistant audio didn't play, speaking on the tablet")
+                            _lastSpeech.value = SpeechResult(line, "tablet", "Home Assistant audio failed to play")
+                            speakOnTablet(line, s)
+                        }
+                    }
+                    return@launch
+                } catch (e: Exception) {
+                    Log.w(TAG, "Home Assistant TTS failed, speaking on the tablet: ${e.message}")
+                    _lastSpeech.value = SpeechResult(line, "tablet", "Home Assistant TTS failed: ${e.message}")
+                }
+            } else {
+                val engine = sounds.tabletTts.value.engine ?: "default"
+                _lastSpeech.value = SpeechResult(line, "tablet ($engine)")
+            }
+            onMain { speakOnTablet(line, s) }
+        }
+    }
+
+    private fun speakOnTablet(line: String, s: KioskSettings) =
+        sounds.speakOnDevice(line, Sounds.parseLocale(s.ttsLanguage), queue = false, voice = s.tabletTtsVoice, rate = s.tabletTtsRate, pitch = s.tabletTtsPitch)
+
+    fun playSound(url: String) {
+        val u = url.trim()
+        if (u.startsWith("http://") || u.startsWith("https://")) onMain { sounds.playUrl(u) }
+        else Log.w(TAG, "play_sound wants an http(s) URL, got: ${u.take(80)}")
+    }
+
+    fun showMessage(text: String) {
+        _overlayMessage.value = text
+        if (text.isNotBlank()) screen.wake("message")
+    }
+
+    // ---- pictures -------------------------------------------------------------------------------------------------
+
+    fun camshotJpeg(): ByteArray? = ambient.camera.snapshotJpeg()
+
+    /** Driven from a worker thread: PixelCopy answers on the main thread, which must stay free. */
+    fun screenshotJpeg(): ByteArray? = host?.screenshotJpeg()
+
+    /** Runs [block] on the main thread without waiting. */
+    private fun onMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block)
+    }
+
+    companion object {
+        private const val TAG = "Device"
+
+        /** 0-100 % to the window's 0..1. */
+        fun fraction(percent: Int): Float = (percent.coerceIn(0, 100) / 100f)
+
+        fun percent(fraction: Float): Int = (fraction.coerceIn(0f, 1f) * 100).roundToInt()
+    }
+}

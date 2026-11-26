@@ -1,0 +1,448 @@
+package com.homekiosk.ui
+
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.homekiosk.BuildConfig
+import com.homekiosk.Graph
+import com.homekiosk.data.KioskSettings
+import com.homekiosk.data.ScreenOffMode
+import com.homekiosk.data.Sensitivity
+import com.homekiosk.data.SpeechSource
+import com.homekiosk.ha.MqttStatus
+import com.homekiosk.ha.TtsEngine
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+/** Every setting, on one scrolling page. Switches, sliders and choices apply at once; text fields when you leave them. */
+@Composable
+fun SettingsScreen(graph: Graph, cameraPermission: Boolean, onRequestCamera: () -> Unit, onClose: () -> Unit, onExit: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val settings by graph.settings.settings.collectAsStateWithLifecycle()
+    val ambient by graph.device.ambient.ambient.collectAsStateWithLifecycle()
+    val mqtt by graph.mqttStatus.collectAsStateWithLifecycle()
+    val lastSpeech by graph.device.lastSpeech.collectAsStateWithLifecycle()
+    val tabletTts by graph.device.sounds.tabletTts.collectAsStateWithLifecycle()
+    val kiosk = graph.kiosk
+    fun update(change: (KioskSettings) -> KioskSettings) = graph.settings.update(change)
+    fun open(intent: Intent) = runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+
+    // Status that changes while the page is open (device admin granted, IP address).
+    var tick by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { delay(2000); tick++ } }
+    val isAdmin = remember(tick) { kiosk.isDeviceAdmin }
+    val isOwner = remember(tick) { kiosk.isDeviceOwner }
+    val isDefaultHome = remember(tick) { kiosk.isDefaultHome }
+    val overlayAllowed = remember(tick) { Settings.canDrawOverlays(context) }
+
+    // Home Assistant: connection check and the TTS engines, fetched when the address or token change.
+    var haStatus by remember { mutableStateOf("") }
+    var engines by remember { mutableStateOf<List<TtsEngine>>(emptyList()) }
+    var enginesError by remember { mutableStateOf("") }
+    LaunchedEffect(settings.haBaseUrl, settings.haToken) {
+        haStatus = ""
+        engines = emptyList()
+        enginesError = ""
+        if (settings.haBaseUrl.isBlank() || settings.haToken.isBlank()) return@LaunchedEffect
+        delay(600) // typing
+        haStatus = runCatching { graph.device.ha.info() }.fold(
+            onSuccess = { "Connected: ${it.locationName}, Home Assistant ${it.version}" },
+            onFailure = { "Can't reach Home Assistant: ${it.message}" },
+        )
+        runCatching { graph.device.ha.ttsEngines() }.fold(
+            onSuccess = { engines = it },
+            onFailure = { enginesError = "Can't list TTS engines: ${it.message}" },
+        )
+    }
+
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Settings", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                Button(onClick = onClose) { Text("Done") }
+            }
+            HorizontalDivider()
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)
+                    .widthIn(max = 820.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Section("Dashboard") {
+                    TextRow("Start page", settings.startUrl, KeyboardType.Uri) { v -> update { it.copy(startUrl = v) } }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { graph.device.loadStartUrl() }) { Text("Load start page") }
+                        OutlinedButton(onClick = { graph.device.refresh() }) { Text("Reload") }
+                        TextButton(onClick = { graph.device.clearSiteData(); graph.device.loadStartUrl() }) { Text("Clear site data (logs out)") }
+                    }
+                }
+
+                Section("Screen") {
+                    SliderRow("Brightness", "${settings.screenBrightness} %", settings.screenBrightness / 100f, enabled = !settings.autoBrightness) { v ->
+                        update { it.copy(screenBrightness = (v * 100).roundToInt()) }
+                    }
+                    SwitchRow(
+                        "Follow the room light",
+                        if (graph.device.ambient.hasLightSensor) "Dims in a dark room, up to the brightness above."
+                        else "No light sensor: the front camera estimates the room light (needs Wake on movement).",
+                        settings.autoBrightness,
+                    ) { v -> update { it.copy(autoBrightness = v) } }
+                    ChoiceRow("Screensaver after", TIMER_CHOICES, settings.screensaverAfterSec, ::timerLabel) { v -> update { it.copy(screensaverAfterSec = v) } }
+                    SliderRow("Screensaver brightness", "${settings.screensaverBrightness} %", settings.screensaverBrightness / 100f) { v ->
+                        update { it.copy(screensaverBrightness = (v * 100).roundToInt()) }
+                    }
+                    SwitchRow("Clock on the screensaver", null, settings.screensaverClock) { v -> update { it.copy(screensaverClock = v) } }
+                    ChoiceRow("Screen off after", TIMER_CHOICES, settings.screenOffAfterSec, ::timerLabel) { v -> update { it.copy(screenOffAfterSec = v) } }
+                    ChoiceRow("Screen off means", ScreenOffMode.entries, settings.screenOffMode, { it.label }) { v -> update { it.copy(screenOffMode = v) } }
+                    Hint(
+                        settings.screenOffMode.description +
+                            if (settings.screenOffMode == ScreenOffMode.DISPLAY_OFF && !isAdmin) " Device admin is not allowed yet (Kiosk section), so the screen only goes dark." else ""
+                    )
+                }
+
+                Section("Wake") {
+                    SwitchRow(
+                        "Wake on movement",
+                        when {
+                            !cameraPermission -> "Needs the camera permission."
+                            ambient.cameraActive -> "Front camera is watching (level ${(ambient.presenceLevel * 100).roundToInt()} %). Frames never leave the tablet; Home Assistant gets one small picture every 15 s."
+                            else -> "Front camera, a few frames a second; frames never leave the tablet."
+                        },
+                        settings.motionDetection,
+                    ) { v -> update { it.copy(motionDetection = v) } }
+                    if (!cameraPermission) OutlinedButton(onClick = onRequestCamera) { Text("Allow camera") }
+                    ChoiceRow("Sensitivity", Sensitivity.entries, settings.motionSensitivity, { it.label }) { v -> update { it.copy(motionSensitivity = v) } }
+                    SwitchRow(
+                        "Wake when the lights change",
+                        ambient.lux?.let { "Room light now: ${it.roundToInt()} lux" } ?: "No light reading yet.",
+                        settings.wakeOnLightChange,
+                    ) { v -> update { it.copy(wakeOnLightChange = v) } }
+                }
+
+                Section("Home Assistant") {
+                    TextRow("Home Assistant address", settings.haUrl, KeyboardType.Uri, placeholder = KioskSettings.originOf(settings.startUrl).ifBlank { "http://homeassistant.local:8123" }) { v ->
+                        update { it.copy(haUrl = v) }
+                    }
+                    TextRow("Long-lived access token", settings.haToken, KeyboardType.Password, secret = true) { v -> update { it.copy(haToken = v) } }
+                    Hint(
+                        when {
+                            settings.haToken.isBlank() -> "Create one in Home Assistant under your profile > Security > Long-lived access tokens. It lets the tablet ask Home Assistant to render speech."
+                            haStatus.isBlank() -> "Checking…"
+                            else -> haStatus
+                        }
+                    )
+                }
+
+                Section("Speech") {
+                    ChoiceRow("Spoken by", SpeechSource.entries, settings.speechSource, { it.label }) { v -> update { it.copy(speechSource = v) } }
+                    if (settings.speechSource == SpeechSource.TABLET) {
+                        val engines = remember(tick) { graph.device.sounds.installedEngines() }
+                        val google = engines.firstOrNull { it.isGoogle }
+                        Hint(
+                            if (google != null) "Google Text-to-speech is installed. Standard voices work without internet once downloaded; " +
+                                "voices marked (network) need Google reachable through the firewall."
+                            else "Google Text-to-speech isn't installed. With Google services on the tablet, install \"Speech Recognition & Synthesis\" " +
+                                "from the Play Store (Google must be reachable through the firewall), then come back here. Until then the system voice is used."
+                        )
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = settings.tabletTtsEngine.isBlank(), onClick = { update { it.copy(tabletTtsEngine = "", tabletTtsVoice = "") } }, label = { Text(if (google != null) "Automatic (Google)" else "Automatic (system)") })
+                            engines.forEach { e ->
+                                FilterChip(selected = settings.tabletTtsEngine == e.packageName, onClick = { update { it.copy(tabletTtsEngine = e.packageName, tabletTtsVoice = "") } }, label = { Text(e.label) })
+                            }
+                        }
+                        TextRow("Language (optional)", settings.ttsLanguage, KeyboardType.Ascii, placeholder = "engine default, e.g. en-US") { v -> update { it.copy(ttsLanguage = v) } }
+                        val lang = settings.ttsLanguage.replace('_', '-').substringBefore('-').lowercase()
+                        val voices = tabletTts.voices.filter { lang.isBlank() || it.locale.lowercase().startsWith(lang) }
+                        Hint(
+                            when {
+                                tabletTts.error != null -> tabletTts.error!!
+                                !tabletTts.ready -> "Starting the engine…"
+                                voices.isEmpty() -> "The engine lists no voices${if (lang.isNotBlank()) " for \"$lang\"" else ""}; download them with the button below."
+                                else -> "${voices.size} voices${if (lang.isNotBlank()) " for $lang" else ""}. Pick one or keep the engine's default."
+                            }
+                        )
+                        if (voices.isNotEmpty()) {
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(selected = settings.tabletTtsVoice.isBlank(), onClick = { update { it.copy(tabletTtsVoice = "") } }, label = { Text("Engine default") })
+                                voices.forEach { v ->
+                                    FilterChip(
+                                        selected = settings.tabletTtsVoice == v.name,
+                                        onClick = { update { it.copy(tabletTtsVoice = v.name) } },
+                                        label = { Text(v.name + if (v.networkRequired) " (network)" else "") },
+                                    )
+                                }
+                            }
+                        }
+                        SliderRow("Speed", "×${"%.2f".format(settings.tabletTtsRate)}", (settings.tabletTtsRate - 0.5f) / 1.5f) { v -> update { it.copy(tabletTtsRate = 0.5f + v * 1.5f) } }
+                        SliderRow("Pitch", "×${"%.2f".format(settings.tabletTtsPitch)}", (settings.tabletTtsPitch - 0.5f) / 1.5f) { v -> update { it.copy(tabletTtsPitch = 0.5f + v * 1.5f) } }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedButton(onClick = { graph.device.speak("Hello from the ${settings.effectiveDeviceName}. The time is ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date())}.") }) { Text("Test speech") }
+                            OutlinedButton(onClick = { open(graph.device.sounds.installVoiceDataIntent()) }) { Text("Download voices") }
+                        }
+                    } else {
+                        Hint(
+                            "Home Assistant renders the line with the engine chosen here and the tablet plays the audio from Home Assistant over the LAN. " +
+                                "The tablet needs no internet; Home Assistant does the Google part."
+                        )
+                        if (engines.isEmpty()) {
+                            Hint(enginesError.ifBlank { if (settings.haToken.isBlank()) "Needs the Home Assistant address and token above; until then the tablet engine speaks." else "No TTS engine in Home Assistant yet: add Google Translate text-to-speech (or Google Cloud) under Settings > Integrations. Until then the tablet engine speaks." })
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            engines.forEach { e ->
+                                FilterChip(selected = settings.ttsEngine == e.engineId, onClick = { update { it.copy(ttsEngine = e.engineId) } }, label = { Text(e.name) })
+                            }
+                            if (settings.ttsEngine.isNotBlank() && engines.none { it.engineId == settings.ttsEngine }) {
+                                FilterChip(selected = true, onClick = {}, label = { Text(settings.ttsEngine) })
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                TextRow("Language (optional)", settings.ttsLanguage, KeyboardType.Ascii, placeholder = "engine default, e.g. en-US") { v -> update { it.copy(ttsLanguage = v) } }
+                            }
+                            Column(Modifier.weight(1f)) {
+                                TextRow("Voice (optional)", settings.ttsVoice, KeyboardType.Ascii, placeholder = "Google Cloud: en-US-Neural2-F") { v -> update { it.copy(ttsVoice = v) } }
+                            }
+                        }
+                        Hint(if (settings.ttsEngine.isBlank()) "No engine chosen yet: the tablet engine speaks." else "If Home Assistant can't render a line, the tablet engine speaks it instead.")
+                        OutlinedButton(onClick = { graph.device.speak("Hello from the ${settings.effectiveDeviceName}. The time is ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date())}.") }) { Text("Test speech") }
+                    }
+                    lastSpeech?.let { Hint(it.error?.let { e -> "$e; spoke with the tablet engine." } ?: "Last spoken via ${it.via}.") }
+                    Hint("From Home Assistant: the notify.send_message action on the Speak entity, e.g. notify.${entitySlug(settings.effectiveDeviceName)}_speak.")
+                }
+
+                Section("MQTT link") {
+                    SwitchRow(
+                        "Link to Home Assistant over MQTT",
+                        "Home Assistant discovers the tablet as a device: switches for screen and screensaver, brightness and timers, the page shown, " +
+                            "Speak / Message / Play sound, battery, motion, a camera and a screenshot. Nothing to configure in Home Assistant.",
+                        settings.mqttEnabled,
+                    ) { v -> update { it.copy(mqttEnabled = v) } }
+                    Hint(
+                        when (val s = mqtt) {
+                            MqttStatus.Off -> "Off."
+                            is MqttStatus.Connecting -> "Connecting to ${s.broker}…"
+                            is MqttStatus.Connected -> "Connected to ${s.broker}. The device \"${settings.effectiveDeviceName}\" is under Settings > Devices & services > MQTT."
+                            is MqttStatus.Error -> "${s.broker}: ${s.message}"
+                        }
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(2f)) {
+                            TextRow("Broker host", settings.mqttHost, KeyboardType.Uri, placeholder = KioskSettings.hostOf(settings.haBaseUrl).ifBlank { "the Home Assistant host" }) { v -> update { it.copy(mqttHost = v) } }
+                        }
+                        Column(Modifier.weight(1f)) {
+                            TextRow("Port", settings.mqttPort.toString(), KeyboardType.Number) { v -> v.toIntOrNull()?.let { p -> update { it.copy(mqttPort = p) } } }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            TextRow("User", settings.mqttUser, KeyboardType.Ascii) { v -> update { it.copy(mqttUser = v) } }
+                        }
+                        Column(Modifier.weight(1f)) {
+                            TextRow("Password", settings.mqttPassword, KeyboardType.Password, secret = true) { v -> update { it.copy(mqttPassword = v) } }
+                        }
+                    }
+                    Hint("With the Mosquitto add-on, any Home Assistant user name and password work, or a login you set in the add-on's configuration.")
+                    TextRow("Device name", settings.deviceName, KeyboardType.Text, placeholder = settings.effectiveDeviceName) { v -> update { it.copy(deviceName = v) } }
+                    Hint("Entity ids follow it: switch.${entitySlug(settings.effectiveDeviceName)}_screen, text.${entitySlug(settings.effectiveDeviceName)}_page, notify.${entitySlug(settings.effectiveDeviceName)}_speak…")
+                    TextRow("Device id", settings.deviceId, KeyboardType.Ascii) { v -> if (v.isNotBlank()) update { it.copy(deviceId = v) } }
+                    Hint("Part of the topics (homekiosk/${settings.deviceId}/…) and the unique ids. Changing it makes Home Assistant see a new device; delete the old one there.")
+                }
+
+                Section("Kiosk") {
+                    SwitchRow(
+                        "Kiosk mode",
+                        if (settings.kioskMode) (if (isDefaultHome) "This app is the home screen: it starts at boot and Home returns to it."
+                        else "Registered as a home screen, but not the default yet.")
+                        else "Register as the tablet's home screen (starts at boot, Home returns here, Back is off).",
+                        settings.kioskMode,
+                    ) { v -> update { it.copy(kioskMode = v) } }
+                    if (settings.kioskMode && !isDefaultHome && !isOwner) {
+                        OutlinedButton(onClick = { open(kiosk.homeSettingsIntent()) }) { Text("Choose home app") }
+                        Hint("Fire OS has no home-app chooser: press Home once, pick Home Kiosk and Always. If no chooser appears, set the app up as device owner (below).")
+                    }
+                    StatusRow("Device admin", if (isAdmin) "Allowed: the screen can be turned off." else "Not allowed: the screen can only go dark.") {
+                        if (isAdmin) TextButton(onClick = { kiosk.removeDeviceAdmin() }) { Text("Remove") }
+                        else OutlinedButton(onClick = { open(kiosk.addDeviceAdminIntent()) }) { Text("Allow") }
+                    }
+                    StatusRow(
+                        "Device owner",
+                        if (isOwner) "Yes: full kiosk lock (no status bar, home or recents), reboot from Home Assistant."
+                        else "No. For the full lock, on a tablet with no accounts: adb shell dpm set-device-owner com.homekiosk/.kiosk.KioskAdminReceiver",
+                    ) {}
+                    StatusRow("Battery", "Keep Android from pausing the app and the Home Assistant link.") {
+                        OutlinedButton(onClick = { open(kiosk.batteryOptimizationIntent()) }) { Text("Unrestricted") }
+                    }
+                    StatusRow(
+                        "Display over other apps",
+                        if (overlayAllowed) "Allowed: Home Assistant can bring the app to the front." else "Lets Home Assistant bring the app to the front while another app is open.",
+                    ) {
+                        if (!overlayAllowed) OutlinedButton(onClick = { open(kiosk.overlayPermissionIntent()) }) { Text("Allow") }
+                    }
+                    TextRow("Settings PIN", settings.settingsPin, KeyboardType.NumberPassword, secret = true, placeholder = "none") { v -> update { it.copy(settingsPin = v) } }
+                    Hint("Asked after the five taps in the top-left corner that open this page.")
+                }
+
+                Section("About") {
+                    Hint("Home Kiosk ${BuildConfig.VERSION_NAME} · Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}) · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { open(Intent(Settings.ACTION_SETTINGS)) }) { Text("Android settings") }
+                        OutlinedButton(onClick = { open(kiosk.appDetailsIntent()) }) { Text("App info") }
+                        TextButton(onClick = { scope.launch { onExit() } }) { Text("Exit app") }
+                    }
+                }
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+    }
+}
+
+private val TIMER_CHOICES = listOf(0, 30, 60, 120, 300, 600, 1200, 1800, 3600)
+
+private fun timerLabel(sec: Int): String = when {
+    sec == 0 -> "Off"
+    sec < 60 -> "$sec s"
+    sec < 3600 -> "${sec / 60} min"
+    else -> "${sec / 3600} h"
+}
+
+/** Roughly how Home Assistant turns a device name into the entity id part. */
+internal fun entitySlug(name: String): String =
+    name.lowercase().map { if (it.isLetterOrDigit()) it else '_' }.joinToString("").replace(Regex("_+"), "_").trim('_')
+
+@Composable
+private fun Section(title: String, content: @Composable () -> Unit) {
+    Spacer(Modifier.height(12.dp))
+    Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) { content() }
+}
+
+@Composable
+private fun Hint(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun SwitchRow(title: String, description: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (description != null) Hint(description)
+        }
+        Spacer(Modifier.width(16.dp))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun StatusRow(title: String, description: String, action: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Hint(description)
+        }
+        Spacer(Modifier.width(16.dp))
+        action()
+    }
+}
+
+@Composable
+private fun SliderRow(title: String, valueLabel: String, value: Float, enabled: Boolean = true, onChange: (Float) -> Unit) {
+    Column {
+        Row(Modifier.fillMaxWidth()) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text(valueLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Slider(value = value, onValueChange = onChange, enabled = enabled)
+    }
+}
+
+@Composable
+private fun <T> ChoiceRow(title: String, options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+    Column {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { o -> FilterChip(selected = o == selected, onClick = { onSelect(o) }, label = { Text(label(o)) }) }
+        }
+    }
+}
+
+/**
+ * A text setting. The typed text is saved when the field loses focus, Done is pressed on the keyboard, or the page
+ * closes; not on every keystroke, since a broker host or device id typed letter by letter would reconnect (and create
+ * Home Assistant devices) letter by letter.
+ */
+@Composable
+private fun TextRow(
+    title: String,
+    value: String,
+    keyboard: KeyboardType,
+    secret: Boolean = false,
+    placeholder: String? = null,
+    onChange: (String) -> Unit,
+) {
+    var text by remember(title) { mutableStateOf(value) }
+    var reveal by remember { mutableStateOf(false) }
+    val commit = { if (text != value) onChange(text) }
+    val focusManager = LocalFocusManager.current
+    DisposableEffect(title) { onDispose { commit() } }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { text = it },
+        label = { Text(title) },
+        placeholder = placeholder?.let { { Text(it) } },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
+            .onFocusChanged { if (!it.isFocused) commit() },
+        keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { commit(); focusManager.clearFocus() }),
+        visualTransformation = if (secret && !reveal) PasswordVisualTransformation() else VisualTransformation.None,
+        trailingIcon = if (secret) ({ TextButton(onClick = { reveal = !reveal }) { Text(if (reveal) "Hide" else "Show") } }) else null,
+    )
+}

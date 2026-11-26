@@ -1,0 +1,128 @@
+package com.homekiosk.ha
+
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DiscoveryTest {
+    private val t = Topics("ab12cd34")
+    private val info = Discovery.DeviceInfo("Hallway tablet", "Amazon", "KFTRWI", "1.2.3", "http://ha:8123", canReboot = false)
+
+    @Test
+    fun `topics live under the device id`() {
+        assertEquals("homekiosk/ab12cd34/state", t.state)
+        assertEquals("homeassistant/device/homekiosk_ab12cd34/config", t.discovery)
+        assertEquals("homeassistant/status", t.haStatus)
+        assertEquals("homekiosk/ab12cd34/cmd/screen", t.command("screen"))
+        assertEquals("screen", t.commandKey("homekiosk/ab12cd34/cmd/screen"))
+        assertNull(t.commandKey("homekiosk/ab12cd34/state"))
+        assertNull(t.commandKey("homekiosk/other/cmd/screen"))
+        assertNull(t.commandKey("homekiosk/ab12cd34/cmd/"))
+    }
+
+    @Test
+    fun `discovery payload has the device, the origin and one component per entity`() {
+        val p = Discovery.payload(t, info)
+        val dev = p["dev"]!!.jsonObject
+        assertEquals("homekiosk_ab12cd34", dev["identifiers"]!!.jsonArray[0].jsonPrimitive.content)
+        assertEquals("Hallway tablet", dev["name"]!!.jsonPrimitive.content)
+        assertEquals("http://ha:8123", dev["configuration_url"]!!.jsonPrimitive.content)
+        assertEquals("Home Kiosk", p["o"]!!.jsonObject["name"]!!.jsonPrimitive.content)
+        val cmps = p["cmps"]!!.jsonObject
+        val uniqueIds = cmps.values.mapNotNull { it.jsonObject["unique_id"]?.jsonPrimitive?.content }
+        assertEquals(uniqueIds.size, uniqueIds.toSet().size)
+        cmps.forEach { (key, c) ->
+            val o = c.jsonObject
+            assertTrue(key, o.containsKey("p"))
+            if (key == Discovery.REBOOT) return@forEach // removed form, see below
+            assertEquals(key, "homekiosk_ab12cd34_$key", o["unique_id"]!!.jsonPrimitive.content)
+            assertEquals(key, t.availability, o["availability_topic"]!!.jsonPrimitive.content)
+        }
+        for (k in Discovery.SWITCHES) {
+            val c = cmps[k]!!.jsonObject
+            assertEquals("switch", c["p"]!!.jsonPrimitive.content)
+            assertEquals(t.command(k), c["command_topic"]!!.jsonPrimitive.content)
+            assertEquals(t.state, c["state_topic"]!!.jsonPrimitive.content)
+            assertEquals("{{ value_json.$k }}", c["value_template"]!!.jsonPrimitive.content)
+        }
+        for (k in Discovery.NUMBERS) assertEquals("number", cmps[k]!!.jsonObject["p"]!!.jsonPrimitive.content)
+        assertEquals("text", cmps[Discovery.URL]!!.jsonObject["p"]!!.jsonPrimitive.content)
+        assertEquals(255, cmps[Discovery.URL]!!.jsonObject["max"]!!.jsonPrimitive.content.toInt())
+        for (k in listOf(Discovery.SPEAK, Discovery.MESSAGE, Discovery.PLAY_SOUND)) {
+            val c = cmps[k]!!.jsonObject
+            assertEquals("notify", c["p"]!!.jsonPrimitive.content)
+            assertEquals(t.command(k), c["command_topic"]!!.jsonPrimitive.content)
+            assertFalse(c.containsKey("state_topic"))
+        }
+        assertEquals("PRESS", cmps[Discovery.RELOAD]!!.jsonObject["payload_press"]!!.jsonPrimitive.content)
+        assertEquals(t.motion, cmps[Discovery.MOTION]!!.jsonObject["state_topic"]!!.jsonPrimitive.content)
+        assertEquals("motion", cmps[Discovery.MOTION]!!.jsonObject["device_class"]!!.jsonPrimitive.content)
+        assertEquals(t.camera, cmps[Discovery.CAMERA]!!.jsonObject["topic"]!!.jsonPrimitive.content)
+        assertEquals("image/jpeg", cmps["screenshot_image"]!!.jsonObject["content_type"]!!.jsonPrimitive.content)
+        assertEquals("%", cmps[Discovery.BATTERY]!!.jsonObject["unit_of_measurement"]!!.jsonPrimitive.content)
+        assertEquals("diagnostic", cmps[Discovery.BATTERY]!!.jsonObject["entity_category"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `reboot button only for a device owner, removed otherwise`() {
+        // Not device owner: the component reduced to its platform, Home Assistant's "remove it" form.
+        val removed = Discovery.payload(t, info)["cmps"]!!.jsonObject[Discovery.REBOOT]!!.jsonObject
+        assertEquals(setOf("p"), removed.keys)
+        assertEquals("button", removed["p"]!!.jsonPrimitive.content)
+        val present = Discovery.payload(t, Discovery.DeviceInfo("x", "a", "m", "1", null, canReboot = true))["cmps"]!!.jsonObject[Discovery.REBOOT]!!.jsonObject
+        assertEquals(t.command(Discovery.REBOOT), present["command_topic"]!!.jsonPrimitive.content)
+    }
+
+    private fun snapshot() = KioskSnapshot(
+        screenOn = true, screensaver = false, motionDetection = true, maintenance = false, kioskMode = true,
+        brightnessPct = 80, screensaverBrightnessPct = 5, screensaverTimerSec = 60, screenOffTimerSec = 600, volumePct = 40,
+        url = "http://ha:8123/lovelace-wall/0", batteryPct = 100, batteryTempC = 24.3, plugged = true, illuminance = 123.46,
+        ip = "192.168.1.50", wakeReason = "touch", appVersion = "1.2.3",
+    )
+
+    @Test
+    fun `state payload carries every key the templates read`() {
+        val s = Discovery.statePayload(snapshot())
+        assertEquals("ON", s[Discovery.SCREEN]!!.jsonPrimitive.content)
+        assertEquals("OFF", s[Discovery.SCREENSAVER]!!.jsonPrimitive.content)
+        assertEquals("ON", s[Discovery.KIOSK_MODE]!!.jsonPrimitive.content)
+        assertEquals(80, s[Discovery.BRIGHTNESS]!!.jsonPrimitive.content.toInt())
+        assertEquals(600, s[Discovery.SCREEN_OFF_TIMER]!!.jsonPrimitive.content.toInt())
+        assertEquals("http://ha:8123/lovelace-wall/0", s[Discovery.URL]!!.jsonPrimitive.content)
+        assertEquals("ON", s[Discovery.PLUGGED]!!.jsonPrimitive.content)
+        assertEquals(123.5, s[Discovery.ILLUMINANCE]!!.jsonPrimitive.content.toDouble(), 0.001)
+        assertEquals(JsonNull, Discovery.statePayload(snapshot().copy(illuminance = null))[Discovery.ILLUMINANCE])
+        // A text entity holds at most 255 characters.
+        val long = Discovery.statePayload(snapshot().copy(url = "http://x/" + "a".repeat(400)))
+        assertEquals(255, long[Discovery.URL]!!.jsonPrimitive.content.length)
+        // Every component that reads the shared state has its key in the payload.
+        val cmps = Discovery.payload(t, info)["cmps"]!!.jsonObject
+        cmps.forEach { (_, c) ->
+            val o = c.jsonObject
+            if (o["state_topic"]?.jsonPrimitive?.content == t.state) {
+                val key = Regex("value_json\\.(\\w+)").find(o["value_template"]!!.jsonPrimitive.content)!!.groupValues[1]
+                assertTrue(key, s.containsKey(key))
+            }
+        }
+    }
+
+    @Test
+    fun `commands parse the way Home Assistant sends them`() {
+        assertEquals(Command.Switch("screen", true), Discovery.parseCommand("screen", "ON"))
+        assertEquals(Command.Switch("screen", false), Discovery.parseCommand("screen", "OFF"))
+        assertEquals(Command.Number("brightness", 42.0), Discovery.parseCommand("brightness", "42"))
+        assertEquals(Command.Number("brightness", 42.5), Discovery.parseCommand("brightness", "42.5"))
+        assertEquals(Command.Text("speak", "Door is open"), Discovery.parseCommand("speak", "Door is open"))
+        assertEquals(Command.Text("url", "http://x/y"), Discovery.parseCommand("url", "http://x/y"))
+        assertEquals(Command.Press("reload"), Discovery.parseCommand("reload", "PRESS"))
+        assertEquals(Command.Unknown("screen", "maybe"), Discovery.parseCommand("screen", "maybe"))
+        assertEquals(Command.Unknown("brightness", "bright"), Discovery.parseCommand("brightness", "bright"))
+        assertEquals(Command.Unknown("fly", "1"), Discovery.parseCommand("fly", "1"))
+    }
+}

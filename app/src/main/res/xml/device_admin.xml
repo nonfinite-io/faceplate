@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- force-lock: DevicePolicyManager.lockNow() turns the display off (Screen off timer, Home Assistant's Screen switch).
+     As device owner the receiver also gets lock task, the persistent home screen and reboot. -->
+<device-admin>
+    <uses-policies>
+        <force-lock />
+    </uses-policies>
+</device-admin>

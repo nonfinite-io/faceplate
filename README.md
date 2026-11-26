@@ -1,0 +1,218 @@
+# Fire 10 HD Kiosk (Home Kiosk)
+
+A native Android kiosk app for the Fire HD 10 that shows one Home Assistant dashboard, full screen, all day, and does
+the handful of things a wall tablet needs: stays awake, dims and switches off on a timer, wakes when someone walks up,
+speaks what Home Assistant tells it to (with a Google voice, while the tablet itself stays offline), and shows up in
+Home Assistant as a device with switches, numbers, sensors, a camera and notify entities. No third-party kiosk browser,
+no custom component: it uses Home Assistant's own MQTT discovery and its REST API. Built for an older, LAN-only Fire HD 10 that
+never sees an Amazon update: Fire OS 7 (Android 9) is the floor, and the tablet only ever talks to Home Assistant and
+the broker.
+
+```
+ Home Assistant                                       Fire HD 10 (Home Kiosk)
+┌────────────────────────────┐   MQTT (Mosquitto)    ┌───────────────────────────────────┐
+│ MQTT integration           │◄─────────────────────►│ discovery, state, commands        │
+│  switch.<tablet>_screen    │                       │ ┌───────────────────────────────┐ │
+│  number.<tablet>_brightness│                       │ │ WebView: your dashboard       │ │
+│  text.<tablet>_page        │                       │ │  (login kept, auto-retry)     │ │
+│  notify.<tablet>_speak ────┼──┐                    │ └───────────────────────────────┘ │
+│  camera / image / sensors  │  │ POST /api/tts_get_url   screen: awake → screensaver →   │
+│ TTS engines (Google…) ◄────┼──┘ GET /api/tts_proxy/… │   off; wake on touch, movement, │
+└────────────────────────────┘                       │   lights, Home Assistant         │
+                                                     └───────────────────────────────────┘
+```
+
+## What it does
+
+| | |
+|---|---|
+| **Dashboard** | One start page (your dashboard) in a full-screen WebView: JavaScript, local storage (the Home Assistant login survives reboots), camera streams autoplay, no zoom, no browser chrome. If the page can't load (Home Assistant restarting, Wi-Fi down) it says so and retries every 5 s to 60 s. A crashed renderer restarts the app. |
+| **Screen** | Brightness, optional auto brightness from the light sensor (or the front camera on tablets without one), a screensaver (black, optional clock, own brightness) after an idle time, screen off after an idle time. "Off" is either the display really off (device admin; the power button or Home Assistant wakes it) or a dark screen that keeps the camera watching so walking up wakes it. |
+| **Wake** | Touch; movement in front of the tablet (front camera, 4 fps, a 32×24 brightness grid, frames never stored or sent); the room lights changing; or Home Assistant. |
+| **Speech** | `notify.send_message` to the tablet's *Speak* entity, and it speaks the line. By default a Home Assistant TTS engine (Google Translate, Google Cloud, Home Assistant Cloud, Piper…) renders the audio and the tablet fetches and plays it over the LAN: Google's voice, tablet offline. Alternatively the tablet's own engine speaks: Google Text-to-speech when installed (voice, speed and pitch in the app), else the system engine; it is also the fallback when Home Assistant can't render a line. |
+| **Home Assistant device** | Over MQTT discovery (you already run Mosquitto): *Screen*, *Screensaver*, *Wake on movement*, *Maintenance mode* (touch off), *Kiosk mode* switches; *Brightness*, *Screensaver brightness*, *Screensaver timer*, *Screen off timer*, *Volume* numbers; *Page* (text: shows the current page, set it to navigate); *Speak*, *Message* (a card on the screen), *Play sound* (a URL) notify entities; *Reload page*, *Start page*, *Restart app*, *Take screenshot*, *Clear site data*, *Reboot tablet* (device owner) buttons; *Battery*, *Battery temperature*, *Room light*, *IP address*, *Last wake* sensors; *Plugged in* and *Motion* binary sensors; a *Camera* (front camera, one frame every 15 s while wake on movement is on) and a *Screenshot* image. Online/offline follows the tablet. |
+| **Kiosk** | Optional: register as the home screen (starts at boot, Home returns to it, Back is off). With device owner (one adb command on a tablet without accounts) the full lock: no status bar, home or recents, no lock screen, screen stays on while charging. |
+| **Settings** | One page, opened with five quick taps in the top-left corner (optionally behind a PIN). Everything above and nothing else. |
+
+## Install
+
+1. Build the APK (below) or take one from a release (`homekiosk-X.Y.Z.apk`) and install it:
+   ```bash
+   adb install homekiosk-X.Y.Z.apk
+   ```
+   On the Fire tablet: Settings → Device Options → Developer Options → ADB debugging on (tap the serial number
+   seven times to see Developer Options).
+2. Open **Home Kiosk**, allow the **Camera**. Enter:
+   - the dashboard address, e.g. `http://192.168.1.10:8123/lovelace-wall/0`;
+   - a Home Assistant **long-lived access token** (your profile → Security → Long-lived access tokens), for speech
+     through a Home Assistant engine (optional if the tablet engine will speak);
+   - the **MQTT user and password**: with the Mosquitto add-on any Home Assistant user works, or a login from the
+     add-on's configuration. The broker is assumed to be on the Home Assistant host.
+   *Show the dashboard.*
+3. Log in to Home Assistant on the page once (tick *Keep me logged in*).
+4. Five taps in the top-left corner → **Settings**:
+   - **Speech**: pick the Home Assistant engine that should speak (the list comes from Home Assistant; add Google
+     Translate text-to-speech there first if you want Google's voice), *Test speech*. Or switch to the tablet engine.
+   - **Screen**: brightness, screensaver and screen-off timers, what "off" means.
+   - **Kiosk → Device admin → Allow**: lets the app turn the display off (the *Display off* mode and the *Screen*
+     switch in Home Assistant).
+   - **Kiosk → Battery → Unrestricted**: keeps Fire OS from pausing the app.
+   - **Kiosk → Kiosk mode** (optional): the app becomes the home screen. Fire OS has no home-app chooser in its
+     settings; press Home once and pick *Home Kiosk* → *Always*. If Fire OS doesn't offer the choice, use device
+     owner (next step).
+5. Full lock (optional, Fire OS allows it only with **no Amazon account** on the tablet: Settings → My Account →
+   Deregister):
+   ```bash
+   adb shell dpm set-device-owner com.homekiosk/.kiosk.KioskAdminReceiver
+   ```
+   Then *Kiosk mode* on in Settings pins the app (lock task), skips the lock screen, keeps the screen on while
+   charging, and *Reboot tablet* appears in Home Assistant. Undo with
+   `adb shell dpm remove-active-admin com.homekiosk/.kiosk.KioskAdminReceiver` (a factory reset otherwise).
+
+The device appears in Home Assistant under Settings → Devices & services → MQTT within seconds, named after the
+tablet (change the name in Settings → MQTT link; entity ids follow it).
+
+## Speech (a Google voice, tablet offline)
+
+Two ways, chosen in Settings → Speech:
+
+**Home Assistant engine** (default). Home Assistant renders the audio with an engine you add there (Google Translate,
+free and keyless; Google Cloud with the Neural2 / WaveNet voices; Home Assistant Cloud; Piper, entirely local) and the
+tablet fetches the MP3 from Home Assistant over the LAN and plays it. The tablet never talks to Google or anything
+outside the LAN; only Home Assistant needs internet, and with Piper not even that. Needs a long-lived access token in
+the app (profile → Security). Without a token or engine, or if Home Assistant can't render a line, the tablet engine
+speaks instead.
+
+**Tablet engine**. The tablet's own Android text-to-speech engine speaks. On a Fire tablet with Google services, that
+can be Google's *Speech Recognition & Synthesis* from the Play Store; the app prefers it automatically, lists its voices
+(filtered by the language you set) and lets you set speed and pitch, and *Download voices* opens its voice-data screen.
+Mind the privacy trade: the download and the voices marked *(network)* need the tablet to reach Google. Without
+Google's engine the system voice (Amazon's) is used.
+
+Either way, from Home Assistant:
+
+```yaml
+action: notify.send_message
+target:
+  entity_id: notify.<tablet>_speak
+data:
+  message: "Someone is at the front door."
+```
+
+The *Volume* number sets how loud. *Message* shows a card on the screen instead; *Play sound* plays an audio URL (a
+chime).
+
+## From Home Assistant
+
+- Switch the tablet to a camera view when the doorbell rings, and back to the dashboard later: `text.set_value` on
+  the *Page* entity with the URL (`http://192.168.1.10:8123/lovelace-wall/doorbell-camera`, or a camera recorder's page),
+  then press the *Start page* button.
+- Screen on when someone is home, off at night: the *Screen* switch; *Screen off timer* 0 disables the timer.
+- Dim the dashboard in the evening: the *Brightness* number.
+- *Motion* turns on for 15 s whenever the front camera sees movement, whether or not it wakes the screen; *Room light*
+  is the lux reading the auto brightness uses.
+- *Take screenshot* refreshes the *Screenshot* image (JPEG, under Mosquitto's 2 MB default packet limit).
+
+The discovery payload and the entities it creates were checked against a live Home Assistant 2026.11 (Mosquitto
+add-on): all 28 entities appear with their states, and `notify.send_message`, `text.set_value`, `number.set_value`,
+the switches and the buttons publish to the tablet's command topics.
+
+### Example: a camera when someone is at the door, the dashboard again later
+
+```yaml
+alias: Hallway tablet views
+mode: restart
+triggers:
+  - trigger: state
+    entity_id:
+      - binary_sensor.driveway_person
+      - binary_sensor.front_door_person
+  - trigger: state
+    entity_id:
+      - binary_sensor.driveway_person
+      - binary_sensor.front_door_person
+    to: "off"
+    for: "00:06:05"
+actions:
+  - choose:
+      - conditions: "{{ is_state('binary_sensor.driveway_person', 'on') }}"
+        sequence:
+          - action: text.set_value
+            target:
+              entity_id: text.hallway_tablet_page
+            data:
+              value: "http://192.168.1.20/live?cam=driveway"
+      - conditions: "{{ is_state('binary_sensor.front_door_person', 'on') }}"
+        sequence:
+          - action: text.set_value
+            target:
+              entity_id: text.hallway_tablet_page
+            data:
+              value: "http://192.168.1.20/live?cam=door"
+      - conditions:
+          - condition: state
+            entity_id: binary_sensor.front_door_person
+            state: "off"
+            for: "00:06:00"
+          - condition: state
+            entity_id: binary_sensor.driveway_person
+            state: "off"
+            for: "00:06:00"
+        sequence:
+          - action: button.press
+            target:
+              entity_id: button.hallway_tablet_start_page
+```
+
+A dashboard tile can do the same with `tap_action: perform-action: text.set_value`, `target.entity_id:
+text.hallway_tablet_page` and `data.value: <url>`.
+
+## How it works
+
+- `ui/MainActivity` is one full-screen activity with a `WebView` (`web/KioskWebView`) and Compose overlays
+  (`ui/KioskRoot`): screensaver, dark screen, overlay message, maintenance, the settings page. Touches on a dark or
+  screensaver screen only wake it.
+- `screen/ScreenPolicy` (pure, tested) turns idle time and commands into *awake / screensaver / off*;
+  `screen/ScreenController` applies it: window brightness, keep-screen-on, `DevicePolicyManager.lockNow()` for
+  *Display off*, a short wake lock to turn the display back on.
+- `ambient/`: `PresenceDetector` (movement from a coarse luminance grid, global brightness changes cancelled out),
+  `LightChangeDetector`, `LuxFlickerFilter`, `SteadyLux`, `CameraWatcher` (CameraX analysis at 320×240, 4 fps; keeps
+  the last frame for the camera entity).
+- `ha/Discovery` (pure, tested) builds the MQTT device-discovery payload, the retained state JSON every entity reads
+  with `value_json.<key>`, and parses the commands; `ha/Topics` names the topics (`homekiosk/<device id>/…`);
+  `ha/MqttBridge` (Eclipse Paho) connects with a last will, re-sends discovery when Home Assistant announces itself
+  on `homeassistant/status`, publishes state (debounced, retained), motion events, camera frames, and runs commands.
+  `ha/HaClient` (OkHttp) is the REST/WebSocket side: `tts_get_url`, `tts/engine/list`, `/api/config`;
+  `ha/HaJson` (pure, tested) is its JSON.
+- `device/Device` is the one object the bridge, the service and the UI act on; `service/KioskService` keeps the
+  bridge up as a foreground service, from boot.
+- Settings are a flat `data class` in `SharedPreferences`, exposed as a `StateFlow` (`data/Settings`), edited by the
+  settings page and Home Assistant alike.
+- Fire OS 7 is Android 9 (API 28) and Fire OS 8 is Android 11 (API 30), so `minSdk = 28`; the 2021 Fire HD 10 shipped
+  with Fire OS 7 and only reaches Fire OS 8 through Amazon's updates, which a LAN-only tablet never gets. The target SDK
+  is current. Fire OS 5/6 (2017 and older Fire HD 10s) are below the floor.
+- The page runs in the tablet's system WebView, which on an un-updated Fire OS 7 is a few years old. Home Assistant
+  serves its ES5 build to older browsers, so the dashboard should render; if a card misbehaves, that is the first
+  suspect.
+
+## Build
+
+Android Studio opens the repository as a project, or:
+
+```bash
+./gradlew testDebugUnitTest lintDebug assembleDebug     # tests, lint (warnings are errors), app/build/outputs/apk/debug/
+```
+
+CI (`.github/workflows/ci.yml`) runs the same on every change and keeps the debug APK as an artifact.
+
+### Releases
+
+Once: `scripts/create-release-key.sh` creates the signing key and stores it as the `HOMEKIOSK_*` GitHub secrets. Then
+push a tag `v1.2.3`; `.github/workflows/release.yml` builds the signed APK and publishes a GitHub release with it.
+Every release is signed with the same key so the tablet installs it over the old one.
+
+## Not included on purpose
+
+Tabs, URL whitelists, a web admin page, remote APK install, barcode scanning, video playback, and the hundreds of
+options of a general-purpose kiosk browser. If Home Assistant can't do it with the entities above, it's probably not
+needed on a wall tablet.

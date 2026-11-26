@@ -1,0 +1,110 @@
+package com.homekiosk.ambient
+
+import android.content.Context
+import android.os.SystemClock
+import com.homekiosk.data.KioskSettings
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlin.math.log10
+
+/** What the tablet's own sensors currently see. */
+data class Ambient(
+    val lightSource: LightSource = LightSource.NONE,
+    /** Smoothed room light in lux, or null without a light sensor and camera. */
+    val lux: Double? = null,
+    /** Fraction of the camera grid that moved in the last frame. */
+    val presenceLevel: Float = 0f,
+    val cameraActive: Boolean = false,
+)
+
+/**
+ * Uses the tablet's own sensors like a wall panel does: someone walking up or the lights changing wakes the screen,
+ * and the brightness can follow the room light.
+ */
+class AmbientController(
+    context: Context,
+    private val settings: StateFlow<KioskSettings>,
+    /** Called (from a sensor or camera thread) with the reason when the screen should wake. */
+    private val onWake: (reason: String) -> Unit,
+    /** Called (from the camera thread) with the frame time whenever movement is seen, wake or not. */
+    private val onMotion: (timeMs: Long) -> Unit = {},
+) {
+    private val presence = PresenceDetector(PresenceThresholds.of(settings.value.motionSensitivity))
+    private val lightChange = LightChangeDetector(LIGHT_CHANGE_STOPS)
+    // LED flicker would otherwise make the brightness (and the lights-changed wake) chase single sensor readings.
+    private val flicker = LuxFlickerFilter()
+    private val steadyLux = SteadyLux()
+    private val lightSensor = LightSensorSource(context) { onLux(it, LightSource.SENSOR) }
+    val camera = CameraWatcher(context, ::onCameraFrame)
+
+    private var lightSource = LightSource.NONE
+    private val _ambient = MutableStateFlow(Ambient())
+    val ambient: StateFlow<Ambient> = _ambient.asStateFlow()
+
+    val hasLightSensor: Boolean get() = lightSensor.available
+
+    fun start() = lightSensor.start()
+
+    fun stop() = lightSensor.stop()
+
+    /** Our own screen lights up the room and the camera's view: ignore that for a moment. */
+    @Synchronized
+    fun suppressSelfChange(nowMs: Long = SystemClock.elapsedRealtime()) {
+        presence.suppress(nowMs + SELF_CHANGE_GRACE_MS)
+        lightChange.suppress(nowMs + SELF_CHANGE_GRACE_MS)
+    }
+
+    /** The room light the brightness follows, advanced to now (sensors only report changes). */
+    @Synchronized
+    fun lux(nowMs: Long = SystemClock.elapsedRealtime()): Double? {
+        steadyLux.advance(nowMs)
+        return steadyLux.lux
+    }
+
+    /**
+     * The detectors are updated under this object's monitor; the callbacks run outside it, because [onWake] takes
+     * the screen controller's monitor, which in turn calls [lux] here (a lock-order inversion otherwise).
+     */
+    private fun onLux(lux: Double, source: LightSource) {
+        // Prefer the real light sensor; the camera estimate is only a fallback.
+        if (source == LightSource.CAMERA && lightSensor.available) return
+        val jumped = synchronized(this) {
+            lightSource = source
+            val t = SystemClock.elapsedRealtime()
+            val filtered = flicker.add(lux, t)
+            steadyLux.update(filtered, t)
+            val jumped = lightChange.update(filtered, t)
+            _ambient.value = _ambient.value.copy(lightSource = lightSource, lux = steadyLux.lux, cameraActive = camera.active)
+            jumped
+        }
+        if (jumped && settings.value.wakeOnLightChange) onWake("lights changed")
+    }
+
+    /** Runs on the camera executor. */
+    private fun onCameraFrame(frame: CameraWatcher.Frame) {
+        val moved = synchronized(this) {
+            presence.thresholds = PresenceThresholds.of(settings.value.motionSensitivity) // applied live
+            val moved = presence.process(frame.grid, frame.timeMs)
+            _ambient.value = _ambient.value.copy(presenceLevel = presence.level, cameraActive = camera.active)
+            moved
+        }
+        if (moved) {
+            onMotion(frame.timeMs)
+            if (settings.value.motionDetection) onWake("movement")
+        }
+        CameraLux.estimate(frame.meanY, frame.exposureNs, frame.iso)?.let { onLux(it, LightSource.CAMERA) }
+    }
+
+    companion object {
+        private const val SELF_CHANGE_GRACE_MS = 2500L
+        /** A jump in room light of more than this many photographic stops counts as "the lights changed". */
+        private const val LIGHT_CHANGE_STOPS = 1.5
+
+        /** Log curve: 0 lux -> min, 1000+ lux (bright daylight indoors) -> max. */
+        fun brightnessFor(lux: Double, min: Float, max: Float): Float {
+            val t = (log10(lux.coerceAtLeast(0.0) + 1.0) / 3.0).coerceIn(0.0, 1.0).toFloat()
+            return min + (max - min) * t
+        }
+    }
+}

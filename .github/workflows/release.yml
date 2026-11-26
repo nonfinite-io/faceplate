@@ -1,0 +1,58 @@
+# Push a tag like v1.2.3 to publish a release APK.
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Version from tag
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Tag must look like v1.2.3"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.HOMEKIOSK_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::Missing HOMEKIOSK_KEYSTORE_BASE64 secret (see README.md, Releases)."
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+      - name: Test and build
+        env:
+          HOMEKIOSK_KEYSTORE: ${{ runner.temp }}/release.jks
+          HOMEKIOSK_KEYSTORE_PASSWORD: ${{ secrets.HOMEKIOSK_KEYSTORE_PASSWORD }}
+          HOMEKIOSK_KEY_ALIAS: ${{ secrets.HOMEKIOSK_KEY_ALIAS }}
+          HOMEKIOSK_KEY_PASSWORD: ${{ secrets.HOMEKIOSK_KEY_PASSWORD }}
+        run: |
+          ./gradlew --no-daemon testDebugUnitTest lintRelease assembleRelease -PappVersion="$VERSION"
+          mkdir dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/homekiosk-$VERSION.apk"
+      - name: Publish release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" --clobber -- *
+          else
+            gh release create "$GITHUB_REF_NAME" --title "Home Kiosk $VERSION" --generate-notes -- *
+          fi

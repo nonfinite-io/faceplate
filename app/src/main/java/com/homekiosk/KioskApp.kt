@@ -1,0 +1,31 @@
+package com.homekiosk
+
+import android.app.Application
+import com.homekiosk.data.SettingsStore
+import com.homekiosk.device.Device
+import com.homekiosk.ha.MqttStatus
+import com.homekiosk.kiosk.Kiosk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/** The app's long-lived objects, one of each. */
+class Graph(app: Application) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val settings = SettingsStore(app)
+    val kiosk = Kiosk(app)
+    val device = Device(app, scope, settings, kiosk)
+    /** Written by the MQTT bridge in the service, read by the settings page. */
+    val mqttStatus = MutableStateFlow<MqttStatus>(MqttStatus.Off)
+}
+
+class KioskApp : Application() {
+    lateinit var graph: Graph
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        graph = Graph(this)
+    }
+}

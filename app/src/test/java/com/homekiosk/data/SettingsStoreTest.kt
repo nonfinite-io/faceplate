@@ -1,0 +1,56 @@
+package com.homekiosk.data
+
+import com.homekiosk.data.SettingsStore.Companion.newDeviceId
+import com.homekiosk.data.SettingsStore.Companion.normalized
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+
+@RunWith(RobolectricTestRunner::class)
+class SettingsStoreTest {
+    @Test
+    fun `settings survive a reload and get a device id`() {
+        val context = RuntimeEnvironment.getApplication()
+        val store = SettingsStore(context)
+        val id = store.settings.value.deviceId
+        assertTrue(id.matches(Regex("[0-9a-f]{8}")))
+        store.update { it.copy(startUrl = " http://ha:8123/ ", screenOffAfterSec = 300, kioskMode = true, screenOffMode = ScreenOffMode.DISPLAY_OFF) }
+        val again = SettingsStore(context).settings.value
+        assertEquals("http://ha:8123/", again.startUrl)
+        assertEquals(300, again.screenOffAfterSec)
+        assertEquals(true, again.kioskMode)
+        assertEquals(ScreenOffMode.DISPLAY_OFF, again.screenOffMode)
+        assertEquals(id, again.deviceId)
+    }
+
+    @Test
+    fun `values are clamped to their ranges`() {
+        val s = KioskSettings(screenBrightness = 900, screensaverBrightness = -5, screenOffAfterSec = 1_000_000, mqttPort = 0, settingsPin = "12ab34", deviceId = " Office Tab! ").normalized()
+        assertEquals(100, s.screenBrightness)
+        assertEquals(0, s.screensaverBrightness)
+        assertEquals(86_400, s.screenOffAfterSec)
+        assertEquals(1883, s.mqttPort)
+        assertEquals("1234", s.settingsPin)
+        assertEquals("officetab", s.deviceId)
+    }
+
+    @Test
+    fun `device ids are short hex`() {
+        assertTrue(newDeviceId().matches(Regex("[0-9a-f]{8}")))
+    }
+
+    @Test
+    fun `the Home Assistant address and the broker host fall back to the start page`() {
+        val s = KioskSettings(startUrl = "http://192.168.1.10:8123/lovelace-wall/0")
+        assertEquals("http://192.168.1.10:8123", s.haBaseUrl)
+        assertEquals("192.168.1.10", s.mqttHostOrDefault)
+        val explicit = s.copy(haUrl = "https://ha.example.com/", mqttHost = "broker.lan")
+        assertEquals("https://ha.example.com", explicit.haBaseUrl)
+        assertEquals("broker.lan", explicit.mqttHostOrDefault)
+        assertEquals("", KioskSettings(startUrl = "not a url").haBaseUrl)
+        assertEquals("", KioskSettings.originOf(""))
+    }
+}

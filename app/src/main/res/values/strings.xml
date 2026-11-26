@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Home Kiosk</string>
+    <string name="device_admin_description">Lets Home Kiosk turn the display off (the screen-off timer and the Screen switch in Home Assistant).</string>
+    <string name="notification_channel_service">Kiosk service</string>
+</resources>

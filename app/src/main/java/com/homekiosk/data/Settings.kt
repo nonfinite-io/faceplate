@@ -1,0 +1,275 @@
+package com.homekiosk.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.os.Build
+import androidx.core.content.edit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.net.URI
+import java.security.SecureRandom
+
+/** A three-step sensitivity for the front-camera wake. */
+enum class Sensitivity(val label: String) {
+    LOW("Low"),
+    MEDIUM("Medium"),
+    HIGH("High"),
+}
+
+/** Which text-to-speech renders what Home Assistant asks the tablet to say. */
+enum class SpeechSource(val label: String) {
+    /**
+     * A Home Assistant TTS engine renders the audio and the tablet fetches and plays it over the LAN: the tablet never
+     * needs internet, Home Assistant does the Google part. Falls back to the tablet engine without a token or engine.
+     */
+    HOME_ASSISTANT("Home Assistant engine (tablet stays offline)"),
+    /** The tablet's own engine (Google Text-to-speech when installed, else the system one). */
+    TABLET("Tablet engine"),
+}
+
+/** What "screen off" does. */
+enum class ScreenOffMode(val label: String, val description: String) {
+    /** Only possible with device admin; the camera stops with the display, so only a touch or Home Assistant wakes it. */
+    DISPLAY_OFF("Display off", "Turns the display off (needs device admin). Wake with the power button or from Home Assistant."),
+    /** The screen goes black at minimum backlight; the front camera keeps watching, so walking up wakes it. */
+    DARK("Dark screen", "Black screen at the lowest backlight. Walking up to the tablet wakes it."),
+}
+
+/** Everything the user can set. One flat object; the settings screen and Home Assistant both edit it. */
+data class KioskSettings(
+    /** The page the kiosk shows: usually a Home Assistant dashboard. Empty = the welcome page. */
+    val startUrl: String = "",
+    // Screen
+    /** Window brightness 0-100 %. */
+    val screenBrightness: Int = 100,
+    /** Follow the room light between 5 % and [screenBrightness] (needs a light sensor or the camera). */
+    val autoBrightness: Boolean = false,
+    /** Idle seconds before the screensaver (a dim/black screen with a clock); 0 = never. */
+    val screensaverAfterSec: Int = 0,
+    /** Screensaver brightness 0-100 %; 0 = as dark as the backlight goes. */
+    val screensaverBrightness: Int = 0,
+    val screensaverClock: Boolean = true,
+    /** Idle seconds before the screen goes off; 0 = never. */
+    val screenOffAfterSec: Int = 600,
+    val screenOffMode: ScreenOffMode = ScreenOffMode.DARK,
+    // Wake
+    /** Wake the screen when the front camera sees movement. */
+    val motionDetection: Boolean = true,
+    val motionSensitivity: Sensitivity = Sensitivity.MEDIUM,
+    /** Wake the screen when the room lights change (lights switched on, curtains opened). */
+    val wakeOnLightChange: Boolean = false,
+    // Speech
+    val speechSource: SpeechSource = SpeechSource.HOME_ASSISTANT,
+    /** The tablet engine's package; empty = Google's when installed, else the system default. */
+    val tabletTtsEngine: String = "",
+    /** A voice of the tablet engine (`Voice.name`, e.g. en-us-x-tpf-local); empty = the engine's default. */
+    val tabletTtsVoice: String = "",
+    /** Speech rate, 0.5 (slow) to 2 (fast). */
+    val tabletTtsRate: Float = 1f,
+    /** Pitch, 0.5 (low) to 2 (high). */
+    val tabletTtsPitch: Float = 1f,
+    /** Language for either engine, e.g. en-US; empty = the engine's default. */
+    val ttsLanguage: String = "",
+    // Home Assistant (REST + WebSocket API, for its text to speech)
+    /** Home Assistant's base URL, e.g. http://192.168.1.10:8123. Empty = taken from the start page. */
+    val haUrl: String = "",
+    /** A long-lived access token (Home Assistant profile > Security). */
+    val haToken: String = "",
+    /** The Home Assistant TTS engine that speaks (a `tts.*` entity id). */
+    val ttsEngine: String = "",
+    /** Voice name for Home Assistant engines that have several (Google Cloud: en-US-Neural2-F); empty = default. */
+    val ttsVoice: String = "",
+    // MQTT (Home Assistant discovers the tablet's entities over the broker)
+    val mqttEnabled: Boolean = true,
+    /** Broker host; empty = the Home Assistant host (the Mosquitto add-on). */
+    val mqttHost: String = "",
+    val mqttPort: Int = 1883,
+    val mqttUser: String = "",
+    val mqttPassword: String = "",
+    /** Identifies this tablet in topics and entity ids. Generated once; editable. */
+    val deviceId: String = "",
+    /** The device name in Home Assistant; empty = the tablet's model name. */
+    val deviceName: String = "",
+    // Kiosk: act as the home screen, start at boot, block leaving the app (the full lock needs device owner).
+    val kioskMode: Boolean = false,
+    /** Required to open the settings from the kiosk (five taps in the top-left corner). Empty = no PIN. */
+    val settingsPin: String = "",
+    /** The welcome page was dismissed by saving a start URL. */
+    val setupDone: Boolean = false,
+) {
+    val effectiveDeviceName: String get() = deviceName.ifBlank { "${Build.MANUFACTURER} ${Build.MODEL}".trim() }
+
+    /** Home Assistant's base URL: the setting, or the origin of the start page. Empty when neither is set. */
+    val haBaseUrl: String get() = haUrl.trimEnd('/').ifBlank { originOf(startUrl) }
+
+    /** The broker host: the setting, or Home Assistant's host. */
+    val mqttHostOrDefault: String get() = mqttHost.ifBlank { hostOf(haBaseUrl) }
+
+    companion object {
+        /** `http://host:8123/lovelace/0` -> `http://host:8123`; "" when it isn't a URL. */
+        fun originOf(url: String): String = runCatching {
+            val u = URI(url.trim())
+            if (u.scheme == null || u.host == null) return ""
+            buildString {
+                append(u.scheme).append("://").append(u.host)
+                if (u.port > 0) append(':').append(u.port)
+            }
+        }.getOrDefault("")
+
+        fun hostOf(url: String): String = runCatching { URI(url.trim()).host ?: "" }.getOrDefault("")
+    }
+}
+
+/** Settings in SharedPreferences, exposed as a [StateFlow] so every part of the app follows changes at once. */
+class SettingsStore(context: Context) {
+    private val prefs: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val _settings = MutableStateFlow(load())
+    val settings: StateFlow<KioskSettings> = _settings.asStateFlow()
+
+    init {
+        if (_settings.value.deviceId.isBlank()) update { it.copy(deviceId = newDeviceId()) }
+    }
+
+    @Synchronized
+    fun update(change: (KioskSettings) -> KioskSettings) {
+        val next = change(_settings.value).normalized()
+        save(next)
+        _settings.value = next
+    }
+
+    private fun load(): KioskSettings = with(prefs) {
+        val d = KioskSettings()
+        KioskSettings(
+            startUrl = getString(K_START_URL, d.startUrl) ?: d.startUrl,
+            screenBrightness = getInt(K_SCREEN_BRIGHTNESS, d.screenBrightness),
+            autoBrightness = getBoolean(K_AUTO_BRIGHTNESS, d.autoBrightness),
+            screensaverAfterSec = getInt(K_SCREENSAVER_AFTER, d.screensaverAfterSec),
+            screensaverBrightness = getInt(K_SCREENSAVER_BRIGHTNESS, d.screensaverBrightness),
+            screensaverClock = getBoolean(K_SCREENSAVER_CLOCK, d.screensaverClock),
+            screenOffAfterSec = getInt(K_SCREEN_OFF_AFTER, d.screenOffAfterSec),
+            screenOffMode = enum(getString(K_SCREEN_OFF_MODE, null), d.screenOffMode),
+            motionDetection = getBoolean(K_MOTION, d.motionDetection),
+            motionSensitivity = enum(getString(K_MOTION_SENSITIVITY, null), d.motionSensitivity),
+            wakeOnLightChange = getBoolean(K_WAKE_ON_LIGHT, d.wakeOnLightChange),
+            speechSource = enum(getString(K_SPEECH_SOURCE, null), d.speechSource),
+            tabletTtsEngine = getString(K_TABLET_TTS_ENGINE, d.tabletTtsEngine) ?: d.tabletTtsEngine,
+            tabletTtsVoice = getString(K_TABLET_TTS_VOICE, d.tabletTtsVoice) ?: d.tabletTtsVoice,
+            tabletTtsRate = getFloat(K_TABLET_TTS_RATE, d.tabletTtsRate),
+            tabletTtsPitch = getFloat(K_TABLET_TTS_PITCH, d.tabletTtsPitch),
+            haUrl = getString(K_HA_URL, d.haUrl) ?: d.haUrl,
+            haToken = getString(K_HA_TOKEN, d.haToken) ?: d.haToken,
+            ttsEngine = getString(K_TTS_ENGINE, d.ttsEngine) ?: d.ttsEngine,
+            ttsLanguage = getString(K_TTS_LANGUAGE, d.ttsLanguage) ?: d.ttsLanguage,
+            ttsVoice = getString(K_TTS_VOICE, d.ttsVoice) ?: d.ttsVoice,
+            mqttEnabled = getBoolean(K_MQTT_ENABLED, d.mqttEnabled),
+            mqttHost = getString(K_MQTT_HOST, d.mqttHost) ?: d.mqttHost,
+            mqttPort = getInt(K_MQTT_PORT, d.mqttPort),
+            mqttUser = getString(K_MQTT_USER, d.mqttUser) ?: d.mqttUser,
+            mqttPassword = getString(K_MQTT_PASSWORD, d.mqttPassword) ?: d.mqttPassword,
+            deviceId = getString(K_DEVICE_ID, d.deviceId) ?: d.deviceId,
+            deviceName = getString(K_DEVICE_NAME, d.deviceName) ?: d.deviceName,
+            kioskMode = getBoolean(K_KIOSK, d.kioskMode),
+            settingsPin = getString(K_PIN, d.settingsPin) ?: d.settingsPin,
+            setupDone = getBoolean(K_SETUP_DONE, d.setupDone),
+        ).normalized()
+    }
+
+    private fun save(s: KioskSettings) = prefs.edit {
+        putString(K_START_URL, s.startUrl)
+        putInt(K_SCREEN_BRIGHTNESS, s.screenBrightness)
+        putBoolean(K_AUTO_BRIGHTNESS, s.autoBrightness)
+        putInt(K_SCREENSAVER_AFTER, s.screensaverAfterSec)
+        putInt(K_SCREENSAVER_BRIGHTNESS, s.screensaverBrightness)
+        putBoolean(K_SCREENSAVER_CLOCK, s.screensaverClock)
+        putInt(K_SCREEN_OFF_AFTER, s.screenOffAfterSec)
+        putString(K_SCREEN_OFF_MODE, s.screenOffMode.name)
+        putBoolean(K_MOTION, s.motionDetection)
+        putString(K_MOTION_SENSITIVITY, s.motionSensitivity.name)
+        putBoolean(K_WAKE_ON_LIGHT, s.wakeOnLightChange)
+        putString(K_SPEECH_SOURCE, s.speechSource.name)
+        putString(K_TABLET_TTS_ENGINE, s.tabletTtsEngine)
+        putString(K_TABLET_TTS_VOICE, s.tabletTtsVoice)
+        putFloat(K_TABLET_TTS_RATE, s.tabletTtsRate)
+        putFloat(K_TABLET_TTS_PITCH, s.tabletTtsPitch)
+        putString(K_HA_URL, s.haUrl)
+        putString(K_HA_TOKEN, s.haToken)
+        putString(K_TTS_ENGINE, s.ttsEngine)
+        putString(K_TTS_LANGUAGE, s.ttsLanguage)
+        putString(K_TTS_VOICE, s.ttsVoice)
+        putBoolean(K_MQTT_ENABLED, s.mqttEnabled)
+        putString(K_MQTT_HOST, s.mqttHost)
+        putInt(K_MQTT_PORT, s.mqttPort)
+        putString(K_MQTT_USER, s.mqttUser)
+        putString(K_MQTT_PASSWORD, s.mqttPassword)
+        putString(K_DEVICE_ID, s.deviceId)
+        putString(K_DEVICE_NAME, s.deviceName)
+        putBoolean(K_KIOSK, s.kioskMode)
+        putString(K_PIN, s.settingsPin)
+        putBoolean(K_SETUP_DONE, s.setupDone)
+    }
+
+    private inline fun <reified E : Enum<E>> enum(name: String?, default: E): E =
+        enumValues<E>().firstOrNull { it.name == name } ?: default
+
+    companion object {
+        private const val K_START_URL = "startUrl"
+        private const val K_SCREEN_BRIGHTNESS = "screenBrightnessPct"
+        private const val K_AUTO_BRIGHTNESS = "autoBrightness"
+        private const val K_SCREENSAVER_AFTER = "screensaverAfterSec"
+        private const val K_SCREENSAVER_BRIGHTNESS = "screensaverBrightnessPct"
+        private const val K_SCREENSAVER_CLOCK = "screensaverClock"
+        private const val K_SCREEN_OFF_AFTER = "screenOffAfterSec"
+        private const val K_SCREEN_OFF_MODE = "screenOffMode"
+        private const val K_MOTION = "motionDetection"
+        private const val K_MOTION_SENSITIVITY = "motionSensitivity"
+        private const val K_WAKE_ON_LIGHT = "wakeOnLightChange"
+        private const val K_SPEECH_SOURCE = "speechSource"
+        private const val K_TABLET_TTS_ENGINE = "tabletTtsEngine"
+        private const val K_TABLET_TTS_VOICE = "tabletTtsVoice"
+        private const val K_TABLET_TTS_RATE = "tabletTtsRate"
+        private const val K_TABLET_TTS_PITCH = "tabletTtsPitch"
+        private const val K_HA_URL = "haUrl"
+        private const val K_HA_TOKEN = "haToken"
+        private const val K_TTS_ENGINE = "ttsEngine"
+        private const val K_TTS_LANGUAGE = "ttsLanguage"
+        private const val K_TTS_VOICE = "ttsVoice"
+        private const val K_MQTT_ENABLED = "mqttEnabled"
+        private const val K_MQTT_HOST = "mqttHost"
+        private const val K_MQTT_PORT = "mqttPort"
+        private const val K_MQTT_USER = "mqttUser"
+        private const val K_MQTT_PASSWORD = "mqttPassword"
+        private const val K_DEVICE_ID = "deviceId"
+        private const val K_DEVICE_NAME = "deviceName"
+        private const val K_KIOSK = "kioskMode"
+        private const val K_PIN = "settingsPin"
+        private const val K_SETUP_DONE = "setupDone"
+
+        /** Clamps every value to its range so a bad command can't store nonsense. */
+        fun KioskSettings.normalized(): KioskSettings = copy(
+            startUrl = startUrl.trim(),
+            screenBrightness = screenBrightness.coerceIn(0, 100),
+            screensaverAfterSec = screensaverAfterSec.coerceIn(0, 86_400),
+            screensaverBrightness = screensaverBrightness.coerceIn(0, 100),
+            screenOffAfterSec = screenOffAfterSec.coerceIn(0, 86_400),
+            tabletTtsEngine = tabletTtsEngine.trim(),
+            tabletTtsVoice = tabletTtsVoice.trim(),
+            tabletTtsRate = tabletTtsRate.coerceIn(0.5f, 2f),
+            tabletTtsPitch = tabletTtsPitch.coerceIn(0.5f, 2f),
+            haUrl = haUrl.trim().trimEnd('/'),
+            haToken = haToken.trim(),
+            ttsEngine = ttsEngine.trim(),
+            ttsLanguage = ttsLanguage.trim(),
+            ttsVoice = ttsVoice.trim(),
+            mqttHost = mqttHost.trim(),
+            mqttPort = if (mqttPort in 1..65_535) mqttPort else 1883,
+            mqttUser = mqttUser.trim(),
+            deviceId = deviceId.trim().lowercase().filter { it.isLetterOrDigit() || it == '_' || it == '-' },
+            deviceName = deviceName.trim(),
+            settingsPin = settingsPin.filter { it.isDigit() }.take(8),
+        )
+
+        /** Eight hex characters: short enough for topics and entity ids, unique enough for a house. */
+        fun newDeviceId(random: SecureRandom = SecureRandom()): String = "%08x".format(random.nextInt())
+    }
+}
