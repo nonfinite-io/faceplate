@@ -19,8 +19,11 @@
     <!-- Optional: lets "Bring to foreground" from Home Assistant open the app while another app is on screen. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
-    <!-- Package visibility (Android 11+): the speech fallback looks for Google's text-to-speech engine. -->
+    <!-- Package visibility (Android 11+): the tablet's text-to-speech engines (Google's, Amazon's) must be visible. -->
     <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <package android:name="com.google.android.tts" />
     </queries>
 

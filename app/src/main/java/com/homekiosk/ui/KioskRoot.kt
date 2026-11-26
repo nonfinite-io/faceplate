@@ -1,6 +1,8 @@
 package com.homekiosk.ui
 
 import android.os.SystemClock
+import android.view.ViewGroup
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +56,22 @@ fun KioskRoot(graph: Graph, web: KioskWebView, cameraPermission: Boolean, onRequ
     val openSettings by device.openSettings.collectAsStateWithLifecycle()
     val loadError by web.error.collectAsStateWithLifecycle()
     var pinAsked by remember { mutableStateOf(false) }
+    // Whether a PIN is asked is decided when the page opens: setting one from inside the page must not relock it.
+    val pinRequired = remember(openSettings) { openSettings && settings.settingsPin.isNotEmpty() }
+    BackHandler(enabled = openSettings) {
+        device.openSettings.value = false
+        pinAsked = false
+    }
+    // A form on screen (settings, the welcome page) keeps the screen awake: typing on the keyboard doesn't reach the
+    // activity's touch handler, so the idle timers would dim or switch off mid-edit.
+    if (openSettings || settings.startUrl.isBlank()) {
+        LaunchedEffect(Unit) {
+            while (true) {
+                device.screen.wake("settings")
+                delay(20_000)
+            }
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (settings.startUrl.isBlank()) {
@@ -70,10 +88,10 @@ fun KioskRoot(graph: Graph, web: KioskWebView, cameraPermission: Boolean, onRequ
             ScreenPhase.AWAKE -> Unit
         }
         if (openSettings) {
-            if (settings.settingsPin.isNotEmpty() && !pinAsked) {
+            if (pinRequired && !pinAsked) {
                 PinDialog(
                     onDismiss = { device.openSettings.value = false },
-                    onPin = { if (it == settings.settingsPin) pinAsked = true },
+                    onPin = { if (it.take(8) == settings.settingsPin) pinAsked = true },
                 )
             } else {
                 SettingsScreen(
@@ -88,11 +106,18 @@ fun KioskRoot(graph: Graph, web: KioskWebView, cameraPermission: Boolean, onRequ
     }
 }
 
-/** Hosts the activity's web view; loads the start page once, when it first appears. */
+/**
+ * Hosts the activity's one web view; loads the start page when nothing is loaded yet (a page Home Assistant asked for
+ * before the activity existed is already pending then and must not be replaced).
+ */
 @Composable
 private fun WebViewHost(web: KioskWebView, startUrl: String) {
     LaunchedEffect(Unit) { if (web.view.url.isNullOrEmpty()) web.load(startUrl) }
-    AndroidView(factory = { web.view }, modifier = Modifier.fillMaxSize())
+    AndroidView(
+        // The view survives a trip through the welcome page still attached to its old holder; detach it first.
+        factory = { (web.view.parent as? ViewGroup)?.removeView(web.view); web.view },
+        modifier = Modifier.fillMaxSize(),
+    )
 }
 
 @Composable
@@ -173,7 +198,7 @@ private fun PinDialog(onDismiss: () -> Unit, onPin: (String) -> Unit) {
         text = {
             OutlinedTextField(
                 value = pin,
-                onValueChange = { pin = it.filter(Char::isDigit); wrong = false },
+                onValueChange = { pin = it.filter(Char::isDigit).take(8); wrong = false },
                 singleLine = true,
                 isError = wrong,
                 supportingText = if (wrong) ({ Text("Wrong PIN") }) else null,
@@ -191,9 +216,10 @@ private fun PinDialog(onDismiss: () -> Unit, onPin: (String) -> Unit) {
 private fun WelcomeScreen(graph: Graph) {
     val settings by graph.settings.settings.collectAsStateWithLifecycle()
     var url by remember { mutableStateOf("http://homeassistant.local:8123/") }
-    var token by remember { mutableStateOf(settings.haToken) }
-    var mqttUser by remember { mutableStateOf(settings.mqttUser) }
-    var mqttPassword by remember { mutableStateOf(settings.mqttPassword) }
+    // Seeded from the settings and re-seeded when they change elsewhere (the settings page can be open on top).
+    var token by remember(settings.haToken) { mutableStateOf(settings.haToken) }
+    var mqttUser by remember(settings.mqttUser) { mutableStateOf(settings.mqttUser) }
+    var mqttPassword by remember(settings.mqttPassword) { mutableStateOf(settings.mqttPassword) }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
         Card(Modifier.widthIn(max = 600.dp).padding(24.dp)) {
             Column(Modifier.padding(28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -230,8 +256,14 @@ private fun WelcomeScreen(graph: Graph) {
                 Button(
                     onClick = {
                         graph.settings.update {
-                            it.copy(startUrl = url, haUrl = KioskSettings.originOf(url), haToken = token, mqttUser = mqttUser, mqttPassword = mqttPassword, setupDone = true)
+                            it.copy(
+                                startUrl = url,
+                                // Pin the Home Assistant address to the dashboard's origin unless one was set already.
+                                haUrl = it.haUrl.ifBlank { KioskSettings.originOf(url) },
+                                haToken = token, mqttUser = mqttUser, mqttPassword = mqttPassword, setupDone = true,
+                            )
                         }
+                        graph.device.loadStartUrl() // the web view may still show the previous page
                     },
                     enabled = url.startsWith("http://") || url.startsWith("https://"),
                     modifier = Modifier.fillMaxWidth(),

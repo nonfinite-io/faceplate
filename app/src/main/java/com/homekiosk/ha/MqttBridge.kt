@@ -284,7 +284,7 @@ class MqttBridge(
     }
 
     private fun handle(command: Command) {
-        Log.i(TAG, "command: $command")
+        Log.i(TAG, "command: " + if (command is Command.Text) "Text(${command.key}, ${command.text.length} chars)" else command.toString())
         when (command) {
             is Command.Switch -> when (command.key) {
                 Discovery.SCREEN -> device.setScreen(command.on)

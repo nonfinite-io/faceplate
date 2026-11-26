@@ -42,6 +42,9 @@ class ScreenController(
     private val _state = MutableStateFlow(ScreenState())
     val state: StateFlow<ScreenState> = _state.asStateFlow()
     private var displayOffByUs = false
+    /** The kiosk activity is on screen. The idle timer runs from process start (the service starts at boot), but the
+     *  display is only ever switched off under the kiosk itself, never under the launcher or Android's settings. */
+    @Volatile var kioskVisible = false
 
     init {
         scope.launch {
@@ -114,7 +117,7 @@ class ScreenController(
     }
 
     private fun turnDisplayOff(mode: ScreenOffMode) {
-        if (mode == ScreenOffMode.DISPLAY_OFF && kiosk.lockNow()) displayOffByUs = true
+        if (mode == ScreenOffMode.DISPLAY_OFF && kioskVisible && kiosk.lockNow()) displayOffByUs = true
         // DARK (or no device admin): the window goes black at brightness 0; the activity stays up and so does the camera.
     }
 

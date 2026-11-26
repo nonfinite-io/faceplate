@@ -136,7 +136,7 @@ class MainActivity : ComponentActivity() {
                     web = web,
                     cameraPermission = camera,
                     onRequestCamera = { permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA)) },
-                    onExit = { finishAndRemoveTask() },
+                    onExit = { device.openSettings.value = false; finishAndRemoveTask() },
                 )
             }
         }
@@ -144,6 +144,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        device.screen.kioskVisible = true
         device.ambient.start()
     }
 
@@ -157,6 +158,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        device.screen.kioskVisible = false
         // CameraX closes the camera with the activity; forget the use case so the next start (or a recreate) binds anew
         // and nothing keeps publishing a frozen frame meanwhile.
         device.ambient.camera.unbind()

@@ -44,8 +44,9 @@ the broker.
    seven times to see Developer Options).
 2. Open **Home Kiosk**, allow the **Camera**. Enter:
    - the dashboard address, e.g. `http://192.168.1.10:8123/lovelace-wall/0`;
-   - a Home Assistant **long-lived access token** (your profile → Security → Long-lived access tokens), for speech
-     through a Home Assistant engine (optional if the tablet engine will speak);
+   - a Home Assistant **long-lived access token** (profile → Security → Long-lived access tokens), for speech
+     through a Home Assistant engine (optional if the tablet engine will speak). It is stored on the tablet, so make
+     it for a dedicated, non-administrator Home Assistant user rather than your own;
    - the **MQTT user and password**: with the Mosquitto add-on any Home Assistant user works, or a login from the
      add-on's configuration. The broker is assumed to be on the Home Assistant host.
    *Show the dashboard.*

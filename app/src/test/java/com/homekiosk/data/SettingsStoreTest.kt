@@ -38,6 +38,19 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun `a device id keeps to what Home Assistant topics allow, and never goes blank`() {
+        val context = RuntimeEnvironment.getApplication()
+        val store = SettingsStore(context)
+        val before = store.settings.value.deviceId
+        store.update { it.copy(deviceId = "Küche Tablet #2") }
+        assertEquals("kchetablet2", store.settings.value.deviceId) // no spaces, no ü, no #
+        store.update { it.copy(deviceId = "!!!") }
+        assertEquals("kchetablet2", store.settings.value.deviceId) // blank after normalizing: the previous id stays
+        store.update { it.copy(deviceId = before) }
+        assertEquals(before, store.settings.value.deviceId)
+    }
+
+    @Test
     fun `device ids are short hex`() {
         assertTrue(newDeviceId().matches(Regex("[0-9a-f]{8}")))
     }

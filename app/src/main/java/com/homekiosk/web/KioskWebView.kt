@@ -153,7 +153,7 @@ class KioskWebView(
             if (!request.isForMainFrame) return
             errorThisLoad = true
             val description = error.description?.toString().orEmpty().ifBlank { "error ${error.errorCode}" }
-            Log.w(TAG, "load failed: ${request.url} ($description)")
+            Log.w(TAG, "load failed: ${request.url.host} ($description)")
             scheduleRetry(request.url.toString(), description)
         }
 

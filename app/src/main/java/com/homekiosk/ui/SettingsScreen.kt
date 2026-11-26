@@ -91,6 +91,7 @@ fun SettingsScreen(graph: Graph, cameraPermission: Boolean, onRequestCamera: () 
         haStatus = ""
         engines = emptyList()
         enginesError = ""
+        if (settings.haToken.isNotBlank() && settings.haBaseUrl.isBlank()) haStatus = "Needs the Home Assistant address (or a start page) above."
         if (settings.haBaseUrl.isBlank() || settings.haToken.isBlank()) return@LaunchedEffect
         delay(600) // typing
         haStatus = runCatching { graph.device.ha.info() }.fold(
@@ -134,12 +135,12 @@ fun SettingsScreen(graph: Graph, cameraPermission: Boolean, onRequestCamera: () 
                         else "No light sensor: the front camera estimates the room light (needs Wake on movement).",
                         settings.autoBrightness,
                     ) { v -> update { it.copy(autoBrightness = v) } }
-                    ChoiceRow("Screensaver after", TIMER_CHOICES, settings.screensaverAfterSec, ::timerLabel) { v -> update { it.copy(screensaverAfterSec = v) } }
+                    ChoiceRow("Screensaver after", timerChoices(settings.screensaverAfterSec), settings.screensaverAfterSec, ::timerLabel) { v -> update { it.copy(screensaverAfterSec = v) } }
                     SliderRow("Screensaver brightness", "${settings.screensaverBrightness} %", settings.screensaverBrightness / 100f) { v ->
                         update { it.copy(screensaverBrightness = (v * 100).roundToInt()) }
                     }
                     SwitchRow("Clock on the screensaver", null, settings.screensaverClock) { v -> update { it.copy(screensaverClock = v) } }
-                    ChoiceRow("Screen off after", TIMER_CHOICES, settings.screenOffAfterSec, ::timerLabel) { v -> update { it.copy(screenOffAfterSec = v) } }
+                    ChoiceRow("Screen off after", timerChoices(settings.screenOffAfterSec), settings.screenOffAfterSec, ::timerLabel) { v -> update { it.copy(screenOffAfterSec = v) } }
                     ChoiceRow("Screen off means", ScreenOffMode.entries, settings.screenOffMode, { it.label }) { v -> update { it.copy(screenOffMode = v) } }
                     Hint(
                         settings.screenOffMode.description +
@@ -183,7 +184,7 @@ fun SettingsScreen(graph: Graph, cameraPermission: Boolean, onRequestCamera: () 
                 Section("Speech") {
                     ChoiceRow("Spoken by", SpeechSource.entries, settings.speechSource, { it.label }) { v -> update { it.copy(speechSource = v) } }
                     if (settings.speechSource == SpeechSource.TABLET) {
-                        val engines = remember(tick) { graph.device.sounds.installedEngines() }
+                        val engines = remember(tabletTts.engine) { graph.device.sounds.installedEngines() }
                         val google = engines.firstOrNull { it.isGoogle }
                         Hint(
                             if (google != null) "Google Text-to-speech is installed. Standard voices work without internet once downloaded; " +
@@ -345,6 +346,9 @@ fun SettingsScreen(graph: Graph, cameraPermission: Boolean, onRequestCamera: () 
 
 private val TIMER_CHOICES = listOf(0, 30, 60, 120, 300, 600, 1200, 1800, 3600)
 
+/** The usual choices plus the current value, which Home Assistant may have set to anything. */
+private fun timerChoices(current: Int): List<Int> = (TIMER_CHOICES + current).distinct().sorted()
+
 private fun timerLabel(sec: Int): String = when {
     sec == 0 -> "Off"
     sec < 60 -> "$sec s"
@@ -427,7 +431,8 @@ private fun TextRow(
     placeholder: String? = null,
     onChange: (String) -> Unit,
 ) {
-    var text by remember(title) { mutableStateOf(value) }
+    // Re-seeded from the stored value after each commit, so what the store kept (trimmed, clamped) is what shows.
+    var text by remember(title, value) { mutableStateOf(value) }
     var reveal by remember { mutableStateOf(false) }
     val commit = { if (text != value) onChange(text) }
     val focusManager = LocalFocusManager.current

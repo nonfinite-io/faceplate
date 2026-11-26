@@ -133,7 +133,10 @@ class SettingsStore(context: Context) {
 
     @Synchronized
     fun update(change: (KioskSettings) -> KioskSettings) {
-        val next = change(_settings.value).normalized()
+        val current = _settings.value
+        val normalized = change(current).normalized()
+        // A device id that normalizes to nothing keeps the previous one: topics and unique ids need it.
+        val next = if (normalized.deviceId.isBlank()) normalized.copy(deviceId = current.deviceId) else normalized
         save(next)
         _settings.value = next
     }
@@ -264,7 +267,8 @@ class SettingsStore(context: Context) {
             mqttHost = mqttHost.trim(),
             mqttPort = if (mqttPort in 1..65_535) mqttPort else 1883,
             mqttUser = mqttUser.trim(),
-            deviceId = deviceId.trim().lowercase().filter { it.isLetterOrDigit() || it == '_' || it == '-' },
+            // Home Assistant's discovery object id allows [a-zA-Z0-9_-] only, so no Unicode letters.
+            deviceId = deviceId.trim().lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' || it == '-' },
             deviceName = deviceName.trim(),
             settingsPin = settingsPin.filter { it.isDigit() }.take(8),
         )
