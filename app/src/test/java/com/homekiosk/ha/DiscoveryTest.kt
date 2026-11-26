@@ -124,5 +124,30 @@ class DiscoveryTest {
         assertEquals(Command.Unknown("screen", "maybe"), Discovery.parseCommand("screen", "maybe"))
         assertEquals(Command.Unknown("brightness", "bright"), Discovery.parseCommand("brightness", "bright"))
         assertEquals(Command.Unknown("fly", "1"), Discovery.parseCommand("fly", "1"))
+        assertEquals(Command.Press("check_update"), Discovery.parseCommand("check_update", "PRESS"))
+        assertEquals(Command.Press("update"), Discovery.parseCommand("update", "INSTALL"))
+        assertEquals(Command.Unknown("update", "1.2.3"), Discovery.parseCommand("update", "1.2.3"))
+    }
+
+    @Test
+    fun `the app is an update entity with an install command`() {
+        val c = Discovery.payload(t, info)["cmps"]!!.jsonObject[Discovery.UPDATE]!!.jsonObject
+        assertEquals("update", c["p"]!!.jsonPrimitive.content)
+        assertEquals("homekiosk/ab12cd34/update", c["state_topic"]!!.jsonPrimitive.content)
+        assertFalse(c.containsKey("value_template")) // Home Assistant reads the JSON state itself
+        assertEquals(t.command(Discovery.UPDATE), c["command_topic"]!!.jsonPrimitive.content)
+        assertEquals("INSTALL", c["payload_install"]!!.jsonPrimitive.content)
+
+        val idle = Discovery.updatePayload("0.1.1", null, "", inProgress = false, percent = null)
+        assertEquals("0.1.1", idle["installed_version"]!!.jsonPrimitive.content)
+        assertEquals("0.1.1", idle["latest_version"]!!.jsonPrimitive.content) // nothing newer known: up to date
+        assertEquals("false", idle["in_progress"]!!.jsonPrimitive.content)
+        assertEquals(JsonNull, idle["update_percentage"])
+
+        val busy = Discovery.updatePayload("0.1.1", "0.1.2", "n".repeat(400), inProgress = true, percent = 40)
+        assertEquals("0.1.2", busy["latest_version"]!!.jsonPrimitive.content)
+        assertEquals(255, busy["release_summary"]!!.jsonPrimitive.content.length)
+        assertEquals("true", busy["in_progress"]!!.jsonPrimitive.content)
+        assertEquals(40, busy["update_percentage"]!!.jsonPrimitive.content.toInt())
     }
 }

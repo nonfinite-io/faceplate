@@ -95,6 +95,8 @@ data class KioskSettings(
     val kioskMode: Boolean = false,
     /** Required to open the settings from the kiosk (five taps in the top-left corner). Empty = no PIN. */
     val settingsPin: String = "",
+    /** Where the updater reads `latest.json`; empty = `/local/homekiosk/latest.json` on Home Assistant. */
+    val updateUrl: String = "",
     /** The welcome page was dismissed by saving a start URL. */
     val setupDone: Boolean = false,
 ) {
@@ -174,6 +176,7 @@ class SettingsStore(context: Context) {
             deviceName = getString(K_DEVICE_NAME, d.deviceName) ?: d.deviceName,
             kioskMode = getBoolean(K_KIOSK, d.kioskMode),
             settingsPin = getString(K_PIN, d.settingsPin) ?: d.settingsPin,
+            updateUrl = getString(K_UPDATE_URL, d.updateUrl) ?: d.updateUrl,
             setupDone = getBoolean(K_SETUP_DONE, d.setupDone),
         ).normalized()
     }
@@ -209,6 +212,7 @@ class SettingsStore(context: Context) {
         putString(K_DEVICE_NAME, s.deviceName)
         putBoolean(K_KIOSK, s.kioskMode)
         putString(K_PIN, s.settingsPin)
+        putString(K_UPDATE_URL, s.updateUrl)
         putBoolean(K_SETUP_DONE, s.setupDone)
     }
 
@@ -246,6 +250,7 @@ class SettingsStore(context: Context) {
         private const val K_DEVICE_NAME = "deviceName"
         private const val K_KIOSK = "kioskMode"
         private const val K_PIN = "settingsPin"
+        private const val K_UPDATE_URL = "updateUrl"
         private const val K_SETUP_DONE = "setupDone"
 
         /** Clamps every value to its range so a bad command can't store nonsense. */
@@ -271,6 +276,7 @@ class SettingsStore(context: Context) {
             deviceId = deviceId.trim().lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' || it == '-' },
             deviceName = deviceName.trim(),
             settingsPin = settingsPin.filter { it.isDigit() }.take(8),
+            updateUrl = updateUrl.trim(),
         )
 
         /** Eight hex characters: short enough for topics and entity ids, unique enough for a house. */

@@ -13,6 +13,8 @@ class Topics(val deviceId: String, val discoveryPrefix: String = "homeassistant"
     val camera = "$base/camera"
     /** The latest screenshot, JPEG bytes. */
     val screenshot = "$base/screenshot"
+    /** The update entity's retained JSON ([Discovery.updatePayload]). */
+    val update = "$base/update"
     /** Device-based discovery: one config for the device and all its entities. */
     val discovery = "$discoveryPrefix/device/${PREFIX}_$deviceId/config"
     /** Home Assistant's own birth/will topic; `online` means it wants the discovery again. */

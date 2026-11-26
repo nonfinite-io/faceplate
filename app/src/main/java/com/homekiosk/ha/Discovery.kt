@@ -75,11 +75,13 @@ object Discovery {
     const val WAKE_REASON = "wake_reason"
     const val MOTION = "motion"
     const val CAMERA = "camera"
+    const val UPDATE = "update"
+    const val CHECK_UPDATE = "check_update"
 
     val SWITCHES = listOf(SCREEN, SCREENSAVER, MOTION_DETECTION, MAINTENANCE, KIOSK_MODE)
     val NUMBERS = listOf(BRIGHTNESS, SCREENSAVER_BRIGHTNESS, SCREENSAVER_TIMER, SCREEN_OFF_TIMER, VOLUME)
     val TEXTS = listOf(URL, SPEAK, MESSAGE, PLAY_SOUND)
-    val BUTTONS = listOf(RELOAD, START_PAGE, RESTART, REBOOT, SCREENSHOT, CLEAR_CACHE)
+    val BUTTONS = listOf(RELOAD, START_PAGE, RESTART, REBOOT, SCREENSHOT, CLEAR_CACHE, CHECK_UPDATE)
 
     const val MOTION_OFF_DELAY_SEC = 15
     /** Home Assistant's `text` entities hold at most this many characters. */
@@ -87,6 +89,9 @@ object Discovery {
     const val PAYLOAD_ON = "ON"
     const val PAYLOAD_OFF = "OFF"
     const val PAYLOAD_PRESS = "PRESS"
+    const val PAYLOAD_INSTALL = "INSTALL"
+    /** Home Assistant's `update` entities show at most this much of the release notes. */
+    const val RELEASE_SUMMARY_MAX = 255
     const val PAYLOAD_ONLINE = "online"
     const val PAYLOAD_OFFLINE = "offline"
 
@@ -187,6 +192,15 @@ object Discovery {
             component(SCREENSHOT, "button", "Take screenshot") { command(SCREENSHOT); this["payload_press"] = JsonPrimitive(PAYLOAD_PRESS); icon("mdi:monitor-screenshot"); diagnostic() }
             component(CLEAR_CACHE, "button", "Clear site data") { command(CLEAR_CACHE); this["payload_press"] = JsonPrimitive(PAYLOAD_PRESS); icon("mdi:broom"); config() }
 
+            // The app itself: installed and newest version (from Home Assistant's www folder), and an Install button
+            component(UPDATE, "update", "App") {
+                this["state_topic"] = JsonPrimitive(t.update)
+                command(UPDATE)
+                this["payload_install"] = JsonPrimitive(PAYLOAD_INSTALL)
+                this["title"] = JsonPrimitive("Home Kiosk")
+            }
+            component(CHECK_UPDATE, "button", "Check for update") { command(CHECK_UPDATE); this["payload_press"] = JsonPrimitive(PAYLOAD_PRESS); icon("mdi:update"); config() }
+
             // Sensors
             component(BATTERY, "sensor", "Battery") { state(BATTERY); this["device_class"] = JsonPrimitive("battery"); this["unit_of_measurement"] = JsonPrimitive("%"); this["state_class"] = JsonPrimitive("measurement"); diagnostic() }
             component(BATTERY_TEMPERATURE, "sensor", "Battery temperature") { state(BATTERY_TEMPERATURE); this["device_class"] = JsonPrimitive("temperature"); this["unit_of_measurement"] = JsonPrimitive("°C"); this["state_class"] = JsonPrimitive("measurement"); this["suggested_display_precision"] = JsonPrimitive(1); diagnostic() }
@@ -235,6 +249,19 @@ object Discovery {
         put("app_version", s.appVersion)
     }
 
+    /**
+     * The update entity's state: Home Assistant reads `installed_version`, `latest_version`, `release_summary`,
+     * `in_progress` and `update_percentage` from a JSON state. Until a newer version is known, latest = installed
+     * (the entity shows "up to date").
+     */
+    fun updatePayload(installed: String, latest: String?, notes: String, inProgress: Boolean, percent: Int?): JsonObject = buildJsonObject {
+        put("installed_version", installed)
+        put("latest_version", latest ?: installed)
+        put("release_summary", notes.take(RELEASE_SUMMARY_MAX))
+        put("in_progress", inProgress)
+        put("update_percentage", if (inProgress && percent != null) JsonPrimitive(percent) else JsonNull)
+    }
+
     /** What an MQTT message on a command topic means. */
     fun parseCommand(key: String, payload: String): Command {
         val p = payload.trim()
@@ -247,6 +274,7 @@ object Discovery {
             in NUMBERS -> p.toDoubleOrNull()?.let { Command.Number(key, it) } ?: Command.Unknown(key, payload)
             in TEXTS -> Command.Text(key, payload)
             in BUTTONS -> Command.Press(key)
+            UPDATE -> if (p == PAYLOAD_INSTALL) Command.Press(key) else Command.Unknown(key, payload)
             else -> Command.Unknown(key, payload)
         }
     }

@@ -16,10 +16,14 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         val settings = (context.applicationContext as KioskApp).graph.settings.settings.value
         if (settings.mqttEnabled) KioskService.start(context)
-        if (!settings.kioskMode) return
-        val kiosk = Kiosk(context)
-        kiosk.apply(true)
-        if (kiosk.isDefaultHome && intent.action == Intent.ACTION_BOOT_COMPLETED) return // Android opens us itself
+        // An update (from Home Assistant, see update/Updater) closed the app: the dashboard comes back by itself.
+        val updated = intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
+        if (!settings.kioskMode && !updated) return
+        if (settings.kioskMode) {
+            val kiosk = Kiosk(context)
+            kiosk.apply(true)
+            if (kiosk.isDefaultHome && !updated) return // Android opens us itself
+        }
         // May be refused by the background-activity-start rules unless device owner / "display over other apps".
         runCatching {
             context.startActivity(

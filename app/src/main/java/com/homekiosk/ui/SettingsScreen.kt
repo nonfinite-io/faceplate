@@ -57,6 +57,7 @@ import com.homekiosk.data.Sensitivity
 import com.homekiosk.data.SpeechSource
 import com.homekiosk.ha.MqttStatus
 import com.homekiosk.ha.TtsEngine
+import com.homekiosk.update.Updates
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -71,6 +72,7 @@ fun SettingsScreen(graph: Graph, cameraPermission: Boolean, onRequestCamera: () 
     val mqtt by graph.mqttStatus.collectAsStateWithLifecycle()
     val lastSpeech by graph.device.lastSpeech.collectAsStateWithLifecycle()
     val tabletTts by graph.device.sounds.tabletTts.collectAsStateWithLifecycle()
+    val appUpdate by graph.device.updater.state.collectAsStateWithLifecycle()
     val kiosk = graph.kiosk
     fun update(change: (KioskSettings) -> KioskSettings) = graph.settings.update(change)
     fun open(intent: Intent) = runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -82,6 +84,7 @@ fun SettingsScreen(graph: Graph, cameraPermission: Boolean, onRequestCamera: () 
     val isOwner = remember(tick) { kiosk.isDeviceOwner }
     val isDefaultHome = remember(tick) { kiosk.isDefaultHome }
     val overlayAllowed = remember(tick) { Settings.canDrawOverlays(context) }
+    val installsAllowed = remember(tick) { graph.device.updater.canRequestInstalls }
 
     // Home Assistant: connection check and the TTS engines, fetched when the address or token change.
     var haStatus by remember { mutableStateOf("") }
@@ -328,6 +331,33 @@ fun SettingsScreen(graph: Graph, cameraPermission: Boolean, onRequestCamera: () 
                     }
                     TextRow("Settings PIN", settings.settingsPin, KeyboardType.NumberPassword, secret = true, placeholder = "none") { v -> update { it.copy(settingsPin = v) } }
                     Hint("Asked after the five taps in the top-left corner that open this page.")
+                }
+
+                Section("Updates") {
+                    StatusRow(
+                        "Home Kiosk ${appUpdate.installed}",
+                        appUpdate.message.ifBlank { "Looks in Home Assistant for a newer version every hour." },
+                    ) {
+                        if (appUpdate.available) {
+                            Button(onClick = { graph.device.updater.installNow() }, enabled = !appUpdate.busy) { Text("Install ${appUpdate.latest?.version.orEmpty()}") }
+                        } else {
+                            OutlinedButton(onClick = { graph.device.updater.checkNow() }, enabled = !appUpdate.checking && !appUpdate.busy) { Text("Check now") }
+                        }
+                    }
+                    Hint("New versions are also offered in Home Assistant, as this tablet's App update; Install there updates the tablet.")
+                    TextRow("Update file", settings.updateUrl, KeyboardType.Uri, placeholder = Updates.manifestUrl("", settings.haBaseUrl)) { v -> update { it.copy(updateUrl = v) } }
+                    Hint("Empty: latest.json in Home Assistant's www/homekiosk folder, next to the APK (README, Updates).")
+                    if (isOwner) {
+                        Hint("Device owner: updates install without a prompt.")
+                    } else {
+                        StatusRow(
+                            "Install unknown apps",
+                            if (installsAllowed) "Allowed. Android still asks on the tablet to confirm each update; a device owner installs without asking."
+                            else "Android has to allow Home Kiosk to install its own updates.",
+                        ) {
+                            if (!installsAllowed) OutlinedButton(onClick = { open(kiosk.installSourcesIntent()) }) { Text("Allow") }
+                        }
+                    }
                 }
 
                 Section("About") {
