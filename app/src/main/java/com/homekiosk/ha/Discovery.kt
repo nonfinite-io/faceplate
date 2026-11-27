@@ -84,6 +84,9 @@ object Discovery {
     const val CAMERA = "camera"
     const val UPDATE = "update"
     const val CHECK_UPDATE = "check_update"
+    const val UPDATE_STATUS = "update_status"
+    /** A sensor's state holds at most this many characters. */
+    const val STATE_MAX = 255
 
     val SWITCHES = listOf(SCREEN, SCREENSAVER, MOTION_DETECTION, SOUND_DETECTION, MAINTENANCE, KIOSK_MODE)
     val NUMBERS = listOf(BRIGHTNESS, SCREENSAVER_BRIGHTNESS, SCREENSAVER_TIMER, SCREEN_OFF_TIMER, VOLUME, SOUND_THRESHOLD)
@@ -211,6 +214,12 @@ object Discovery {
                 this["payload_install"] = JsonPrimitive(PAYLOAD_INSTALL)
                 this["title"] = JsonPrimitive("Home Kiosk")
             }
+            // What the updater last did or is waiting for, in words: the place to look when an install doesn't finish.
+            component(UPDATE_STATUS, "sensor", "Update status") {
+                this["state_topic"] = JsonPrimitive(t.update)
+                this["value_template"] = JsonPrimitive("{{ value_json.status }}")
+                icon("mdi:update"); diagnostic()
+            }
             component(CHECK_UPDATE, "button", "Check for update") { command(CHECK_UPDATE); this["payload_press"] = JsonPrimitive(PAYLOAD_PRESS); icon("mdi:update"); config() }
 
             // Sensors
@@ -274,7 +283,8 @@ object Discovery {
      * `in_progress` and `update_percentage` from a JSON state. Until a newer version is known, latest = installed
      * (the entity shows "up to date").
      */
-    fun updatePayload(installed: String, latest: String?, notes: String, inProgress: Boolean, percent: Int?): JsonObject = buildJsonObject {
+    fun updatePayload(installed: String, latest: String?, notes: String, inProgress: Boolean, percent: Int?, status: String = ""): JsonObject = buildJsonObject {
+        put("status", status.take(STATE_MAX).ifBlank { "Not checked yet" })
         put("installed_version", installed)
         put("latest_version", latest ?: installed)
         put("release_summary", notes.take(RELEASE_SUMMARY_MAX))

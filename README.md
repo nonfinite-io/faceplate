@@ -164,6 +164,7 @@ The tablet updates itself from Home Assistant, so after the first install it nev
   automation if you want updates to apply by themselves at night) makes the tablet download the APK over the LAN,
   check its SHA-256 against `latest.json` and that it is a newer Home Kiosk, and install it. The app restarts on the
   new version with its settings and its Home Assistant login intact.
+  The **Update status** sensor says in words what the updater last did or is waiting for.
 - **Device owner** tablets install silently. Without device owner, Android shows its own "update this app?" prompt on
   the tablet and someone has to tap *Update*; the first time it also asks to allow Home Kiosk under *Install unknown
   apps* (Settings → Updates → Allow in the app).

@@ -46,6 +46,8 @@ interface KioskHost {
     fun moveToBack()
     fun restart()
     fun close()
+    /** Opens another screen (Android's "update this app?") on top of the kiosk; false when it couldn't. */
+    fun launch(intent: Intent): Boolean
 }
 
 /** The last thing the tablet said or tried to say, for the settings page. */
@@ -228,6 +230,18 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
         val intent = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
         runCatching { context.startActivity(intent) }.onFailure { Log.w(TAG, "can't come to the foreground: ${it.message}") }
+    }
+
+    /**
+     * Shows a system screen someone has to answer, from the kiosk activity when it is on screen (a screen started
+     * from the application itself can end up behind the kiosk or the lock screen).
+     */
+    fun launchOverKiosk(intent: Intent): Boolean {
+        screen.wake("update")
+        val h = host
+        if (h != null) return h.launch(intent)
+        return runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { Log.w(TAG, "can't open ${intent.action}: ${it.message}") }.isSuccess
     }
 
     fun toBackground() = onMain { host?.moveToBack() }

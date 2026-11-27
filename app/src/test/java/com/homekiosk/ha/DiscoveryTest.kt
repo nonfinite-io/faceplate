@@ -157,6 +157,11 @@ class DiscoveryTest {
         assertEquals("0.1.1", idle["latest_version"]!!.jsonPrimitive.content) // nothing newer known: up to date
         assertEquals("false", idle["in_progress"]!!.jsonPrimitive.content)
         assertEquals(JsonNull, idle["update_percentage"])
+        assertEquals("Not checked yet", idle["status"]!!.jsonPrimitive.content)
+        val status = Discovery.payload(t, info)["cmps"]!!.jsonObject[Discovery.UPDATE_STATUS]!!.jsonObject
+        assertEquals(t.update, status["state_topic"]!!.jsonPrimitive.content)
+        assertEquals("{{ value_json.status }}", status["value_template"]!!.jsonPrimitive.content)
+        assertEquals(255, Discovery.updatePayload("0.1.1", null, "", false, null, "s".repeat(300))["status"]!!.jsonPrimitive.content.length)
 
         val busy = Discovery.updatePayload("0.1.1", "0.1.2", "n".repeat(400), inProgress = true, percent = 40)
         assertEquals("0.1.2", busy["latest_version"]!!.jsonPrimitive.content)

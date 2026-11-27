@@ -302,7 +302,7 @@ class MqttBridge(
     private fun publishUpdate() {
         val t = topics ?: return
         val u = device.updater.state.value
-        val json = Discovery.updatePayload(u.installed, u.latest?.version, u.latest?.notes.orEmpty(), u.busy, u.percent).toString()
+        val json = Discovery.updatePayload(u.installed, u.latest?.version, u.latest?.notes.orEmpty(), u.busy, u.percent, u.message).toString()
         publish(t.update, json.toByteArray(), qos = 1, retained = true)
     }
 
