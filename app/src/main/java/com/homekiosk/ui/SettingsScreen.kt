@@ -426,11 +426,12 @@ fun SettingsScreen(
                                         SwitchRow(
                                             "Let recorders find the camera (ONVIF)",
                                             "ONVIF-compatible: a recorder's camera search finds the tablet and, with the user name and password, reads the stream's " +
-                                                "address by itself. In Blue Iris: Find/inspect, with port ${settings.streamHttpPort} as the HTTP port. Needs the pictures port.",
+                                                "address by itself. In Blue Iris, Find/inspect looks on port ${KioskSettings.STREAM_HTTP_PORT_DEFAULT} by itself" +
+                                                (if (settings.streamHttpPort != KioskSettings.STREAM_HTTP_PORT_DEFAULT && settings.streamHttpPort != 0) "; with ${settings.streamHttpPort} here, type that as its Discovery/ONVIF port" else "") + ". Needs the pictures port.",
                                             settings.streamOnvif,
                                         ) { v -> update { it.copy(streamOnvif = v) } }
                                         Hint(
-                                            "Ports from ${KioskSettings.STREAM_PORT_MIN} up. Pictures port 0 switches the still picture, Motion JPEG and ONVIF off. " +
+                                            "Ports from ${KioskSettings.STREAM_PORT_MIN} up (Android keeps the usual 80 and 554 from apps). Pictures port 0 switches the still picture, Motion JPEG and ONVIF off. " +
                                                 "Up to ${RtspServer.MAX_VIEWERS} viewers at once. Nothing is encrypted: this is for the home network, not the internet."
                                         )
                                     }

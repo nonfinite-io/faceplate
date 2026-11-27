@@ -71,18 +71,33 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun `a tablet on the first pictures port moves to the one Blue Iris looks at, once`() {
+        val context = RuntimeEnvironment.getApplication()
+        val prefs = context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+        prefs.edit().clear().putInt("streamHttpPort", 8080).apply()
+        val store = SettingsStore(context)
+        assertEquals(8999, store.settings.value.streamHttpPort)
+        store.update { it.copy(streamHttpPort = 8080) } // chosen on purpose now: it stays
+        assertEquals(8080, SettingsStore(context).settings.value.streamHttpPort)
+        prefs.edit().clear().putInt("streamHttpPort", 9090).apply()
+        assertEquals(9090, SettingsStore(context).settings.value.streamHttpPort) // an own port was never touched
+        prefs.edit().clear().apply()
+        assertEquals(8999, SettingsStore(context).settings.value.streamHttpPort)
+    }
+
+    @Test
     fun `camera stream values are kept usable`() {
         val s = KioskSettings(streamPort = 80, streamPath = " /cams/kitchen 1/ ", streamFps = 500, streamBitrateKbps = 1, streamHttpPort = 99).normalized()
         assertEquals(8554, s.streamPort) // ports under 1024 belong to the system
         assertEquals("cams/kitchen1", s.streamPath)
         assertEquals(30, s.streamFps)
         assertEquals(250, s.streamBitrateKbps)
-        assertEquals(8080, s.streamHttpPort)
+        assertEquals(8999, s.streamHttpPort)
         assertEquals("live", KioskSettings(streamPath = " / ").normalized().streamPath)
         assertEquals(0, KioskSettings(streamHttpPort = 0).normalized().streamHttpPort) // pictures over HTTP switched off
         // The pictures need a port of their own.
-        assertEquals(8080, KioskSettings(streamPort = 9000, streamHttpPort = 9000).normalized().streamHttpPort)
-        assertEquals(8081, KioskSettings(streamPort = 8080, streamHttpPort = 8080).normalized().streamHttpPort)
+        assertEquals(8999, KioskSettings(streamPort = 9000, streamHttpPort = 9000).normalized().streamHttpPort)
+        assertEquals(9000, KioskSettings(streamPort = 8999, streamHttpPort = 8999).normalized().streamHttpPort)
     }
 
     @Test
