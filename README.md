@@ -8,7 +8,7 @@ Home Assistant as a device with switches, numbers, sensors, a camera and notify 
 and no custom component needed: it uses Home Assistant's own MQTT discovery and its REST API (a small optional
 integration, installed through HACS, only fetches app updates). Built for an older, LAN-only Fire HD 10 that
 never sees an Amazon update: Fire OS 7 (Android 9) is the floor, and the tablet only ever talks to Home Assistant and
-the broker.
+the broker (and, when you switch the camera stream on, to the recorder that logs in to it).
 
 ```
  Home Assistant                                       Fire HD 10 (Home Kiosk)
@@ -30,9 +30,10 @@ the broker.
 |---|---|
 | **Dashboard** | One start page (your dashboard) in a full-screen WebView: JavaScript, local storage (the Home Assistant login survives reboots), camera streams autoplay, no zoom, no browser chrome. Pull down from the top of the page to reload it. If the page can't load (Home Assistant restarting, Wi-Fi down) it says so and retries every 5 s to 60 s. A crashed renderer restarts the app. |
 | **Screen** | Brightness, optional auto brightness from the light sensor (or the front camera on tablets without one), a screensaver (black, optional clock, own brightness) after an idle time, screen off after an idle time. "Off" is either the display really off (device admin; the power button or Home Assistant wakes it) or a dark screen that keeps the camera watching so walking up wakes it. |
-| **Wake** | Touch; movement in front of the tablet (front camera, 4 fps, a 32×24 brightness grid, frames never stored or sent); a sound in the room (optional: the microphone measures loudness only, nothing is recorded, recognized or sent, see [Wake on sound](#wake-on-sound)); the room lights changing; or Home Assistant. |
+| **Wake** | Touch; movement in front of the tablet (front camera, 4 fps, a 32×24 brightness grid, frames never stored); a sound in the room (optional: the microphone measures loudness only, nothing is recorded, recognized or sent, see [Wake on sound](#wake-on-sound)); the room lights changing; or Home Assistant. |
 | **Speech** | `notify.send_message` to the tablet's *Speak* entity, and it speaks the line. By default a Home Assistant TTS engine (Google Translate, Google Cloud, Home Assistant Cloud, Piper…) renders the audio and the tablet fetches and plays it over the LAN: Google's voice, tablet offline. Alternatively the tablet's own engine speaks: Google Text-to-speech when installed (voice, speed and pitch in the app), else the system engine; it is also the fallback when Home Assistant can't render a line. |
 | **Home Assistant device** | Over MQTT discovery (you already run Mosquitto): *Screen*, *Screensaver*, *Wake on movement*, *Wake on sound*, *Maintenance mode* (touch off), *Kiosk mode* switches; *Brightness*, *Screensaver brightness*, *Screensaver timer*, *Screen off timer*, *Volume*, *Sound wake threshold* numbers; *Page* (text: shows the current page, set it to navigate); *Speak*, *Message* (a card on the screen), *Play sound* (a URL) notify entities; *Reload page*, *Start page*, *Restart app*, *Take screenshot*, *Clear site data*, *Check for update*, *Reboot tablet* (device owner) buttons; an *App* update entity (installed and newest version, *Install*); *Battery*, *Battery temperature*, *Room light*, *IP address*, *Last wake* sensors; *Plugged in*, *Motion* and *Sound* binary sensors; a *Camera* (front camera, one frame every 15 s while the camera is watching; can be switched off) and a *Screenshot* image. Plus the tablet's other sensors and every setting, see [Sensors and settings in Home Assistant](#sensors-and-settings-in-home-assistant). Online/offline follows the tablet. |
+| **Camera stream** | Optional, off by default: the tablet as a network camera for Blue Iris or any other recorder on the home network. RTSP with H.264 video and AAC sound, a still picture and Motion JPEG over HTTP, all behind a user name and password. See [Camera stream](#camera-stream). |
 | **Kiosk** | Optional: the tablet always comes back to the app (starts at boot, Home returns to it, Back is off); on Fire OS through a switch in the tablet's Accessibility settings, no adb. With device owner (one adb command on a tablet without accounts) the full lock: no status bar, home or recents, no lock screen, screen stays on while charging. |
 | **Updates** | New versions install from Home Assistant, no cable: Home Assistant holds the APK and hands it to the tablet after a login, the tablet shows up there as an update entity, *Install* does the rest (see [Updates](#updates)). |
 | **Settings** | One page, opened with five quick taps in the top-left corner (optionally behind a PIN). Everything above and nothing else. |
@@ -134,6 +135,40 @@ turned on from Home Assistant.
 - Cost: the lowest sample rate the microphone offers (8 kHz where available), one background-priority thread and a
   sum of squares per window. On Android 11 and later the system only lets the microphone be heard while the app is
   on screen.
+
+## Camera stream
+
+Off by default. Settings → Camera stream turns the tablet into a network camera that a video recorder on the home
+network (Blue Iris, Frigate, Home Assistant's own camera integrations, VLC, ffmpeg) can record from.
+
+- **Switch it on**: give it a user name and a password, then *Stream the camera*. Nothing is served until both are
+  set. Allow the **Camera**, and for sound the **Microphone**, when the tablet asks.
+- **Addresses** (the tab shows them with the tablet's current address and a *Copy* button):
+  - video and sound: `rtsp://<tablet>:8554/live` (H.264, AAC-LC 16 kHz mono; RTP over TCP or UDP)
+  - still picture: `http://<tablet>:8080/snapshot.jpg` (640×480)
+  - Motion JPEG: `http://<tablet>:8080/mjpeg` (640×480, about four pictures a second)
+- **Blue Iris**: add a camera, *Network IP*, the tablet's address, port 8554, the user name and password, *RTSP
+  H.264/H.265/MJPG/MPEG4*, video path `/live`. Give the tablet a fixed address in the router.
+- **Login**: every request needs it, as Digest (the password never crosses the network) or Basic. Ten wrong logins
+  from one address lock that address out for five minutes. The user name and password stay on the tablet; the
+  settings page never shows a saved password and Home Assistant never gets either.
+- **Picture**: front or back camera, up to 640×480, 1280×720 or 1920×1080 (the camera's nearest size at or below
+  it), 5 to 30 pictures a second, 250 kbit/s to 8 Mbit/s. The defaults (1280×720, 15 a second, 1.5 Mbit/s) are easy
+  on a Fire HD 10; its hardware encoder does the work. The picture is as the camera sees it: for a tablet mounted
+  upright, rotate it in the recorder.
+- **What runs when**: while the stream is switched on the camera stays open (and with sound, the microphone), also
+  with the screen dark or off, and the tablet doesn't sleep. The encoders only run while a player is connected, up
+  to four at once.
+- **With the other sensors**: the stream then owns the camera and the microphone. Wake on movement, wake on sound
+  and the Motion, Movement, Sound and Sound level sensors keep working; they are fed from the stream instead of
+  their own watchers. Home Assistant's *Camera* entity keeps getting its picture every 15 s.
+- **In Home Assistant**: a *Camera stream* switch, its settings (sound, picture size, frame rate, bit rate, camera,
+  ports, path) and two diagnostic sensors, *Camera stream status* (off, needs_login, needs_camera, starting, ready,
+  streaming, error) and *Camera stream viewers*.
+- **Not for the internet**: neither RTSP nor the pictures are encrypted. Keep it on the home network; don't forward
+  the ports on the router.
+- After a restart of the tablet the stream starts with the app. Android only lets a service use the camera in the
+  background once the app has been on screen, which kiosk mode takes care of.
 
 ## Sensors and settings in Home Assistant
 
@@ -396,6 +431,13 @@ text.hallway_tablet_page` and `data.value: <url>`.
   tablet has; `device/Posture` (pure, tested) turns gravity into a tilt and notices bumps; `ambient/RollingWindow`
   (pure, tested) averages the last seconds for the *Sound level* and *Movement* sensors; `device/DeviceFacts` reads
   battery, Wi-Fi, memory and storage.
+- `stream/`: `RtspServer` (pure Kotlin, tested: RTSP 1.0 over plain sockets, Digest and Basic login on every
+  request, RTP over interleaved TCP or UDP, sender reports, a bounded queue per viewer), `Rtp` (H.264 and AAC
+  packetizing), `CameraHttpServer` (still picture and Motion JPEG), `StreamCamera` (Camera2: one session feeding a
+  small YUV reader for the detectors and stills, plus the encoder's surface while someone watches), `VideoEncoder` and
+  `AudioCapture` (MediaCodec H.264 and AAC), and `CameraStream`, which ties them together. `service/StreamService`
+  is the camera-and-microphone foreground service it runs in. No streaming library: the one maintained RTSP server
+  for Android checks the login on a single request only, and this one is small enough to test.
 - `device/Device` is the one object the bridge, the service and the UI act on; `service/KioskService` keeps the
   bridge up as a foreground service, from boot.
 - Settings are a flat `data class` in `SharedPreferences`, exposed as a `StateFlow` (`data/Settings`), edited by the
@@ -428,6 +470,7 @@ release through Home Assistant ([Updates](#updates)).
 
 ## Not included on purpose
 
-Tabs, URL whitelists, a web admin page, installing other apps remotely, barcode scanning, video playback, and the hundreds of
+Tabs, URL whitelists, a web admin page, installing other apps remotely, barcode scanning, video playback, recording on the
+tablet, two-way audio, and the hundreds of
 options of a general-purpose kiosk browser. If Home Assistant can't do it with the entities above, it's probably not
 needed on a wall tablet.

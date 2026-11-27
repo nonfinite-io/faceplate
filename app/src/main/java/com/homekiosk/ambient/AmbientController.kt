@@ -59,7 +59,42 @@ class AmbientController(
     private val _ambient = MutableStateFlow(Ambient())
     val ambient: StateFlow<Ambient> = _ambient.asStateFlow()
 
+    /** The camera stream has the camera (or the microphone) open and feeds the detectors in the watchers' place. */
+    @Volatile private var streamCamera = false
+    @Volatile private var streamMicrophone = false
+
+    /** A camera is delivering frames: the watcher's, or the camera stream's. */
+    val cameraRunning: Boolean get() = camera.active || streamCamera
+
+    /** The microphone is delivering: the loudness watcher's, or the camera stream's. */
+    val microphoneRunning: Boolean get() = microphone.active || streamMicrophone
+
     val hasLightSensor: Boolean get() = lightSensor.available
+
+    /** The camera stream opened or closed the camera. */
+    fun setStreamCamera(on: Boolean) {
+        streamCamera = on
+        synchronized(this) { _ambient.value = _ambient.value.copy(cameraActive = cameraRunning, presenceLevel = 0f) }
+    }
+
+    /**
+     * A reduced frame from the camera stream. The detectors only look at it while movement is wanted (wake on movement
+     * or motion sensing); the picture itself is the stream's business.
+     */
+    fun onStreamFrame(frame: CameraWatcher.Frame) {
+        if (settings.value.cameraWanted) onCameraFrame(frame)
+    }
+
+    /** The camera stream opened or closed the microphone. */
+    fun setStreamMicrophone(on: Boolean) {
+        streamMicrophone = on
+        onMicrophoneActive(on)
+    }
+
+    /** The loudness of a tenth of a second of the camera stream's sound, while loudness is wanted (wake on sound or sound sensing). */
+    fun onStreamSoundLevel(levelDb: Double, timeMs: Long) {
+        if (settings.value.microphoneWanted) onSoundLevel(levelDb, timeMs)
+    }
 
     fun start() = lightSensor.start()
 
@@ -86,12 +121,12 @@ class AmbientController(
      */
     @Synchronized
     fun soundLevelDb(nowMs: Long = SystemClock.elapsedRealtime()): Double? =
-        if (!microphone.active) null else soundLevels.meanDb(nowMs)?.let { it - SoundDetector.MIN_DB }
+        if (!microphoneRunning) null else soundLevels.meanDb(nowMs)?.let { it - SoundDetector.MIN_DB }
 
     /** The largest share of the camera's view that moved in the last seconds, 0-100 %. Null while the camera is off. */
     @Synchronized
     fun motionLevelPercent(nowMs: Long = SystemClock.elapsedRealtime()): Int? =
-        if (!camera.active) null else motionLevels.max(nowMs)?.let { (it * 100).roundToInt() }
+        if (!cameraRunning) null else motionLevels.max(nowMs)?.let { (it * 100).roundToInt() }
 
     /**
      * The detectors are updated under this object's monitor; the callbacks run outside it, because [onWake] takes
@@ -108,7 +143,7 @@ class AmbientController(
             lightChange.thresholdStops = settings.value.lightChangeThreshold.toDouble() // applied live
             val jumped = lightChange.update(filtered, t)
             _ambient.value = _ambient.value.copy(
-                lightSource = lightSource, lux = steadyLux.lux, cameraActive = camera.active,
+                lightSource = lightSource, lux = steadyLux.lux, cameraActive = cameraRunning,
                 lightChangeStops = lightChange.changeStops.toFloat(), lightChangeAtMs = t,
             )
             jumped
@@ -122,7 +157,7 @@ class AmbientController(
             presence.thresholds = PresenceThresholds.of(settings.value.motionSensitivity) // applied live
             val moved = presence.process(frame.grid, frame.timeMs)
             motionLevels.add(presence.level.toDouble(), frame.timeMs)
-            _ambient.value = _ambient.value.copy(presenceLevel = presence.level, cameraActive = camera.active)
+            _ambient.value = _ambient.value.copy(presenceLevel = presence.level, cameraActive = cameraRunning)
             moved
         }
         if (moved) {
@@ -156,7 +191,7 @@ class AmbientController(
     private fun onMicrophoneActive(on: Boolean) = synchronized(this) {
         sound.reset()
         soundLevels.clear()
-        _ambient.value = _ambient.value.copy(micActive = on, soundOverDb = 0)
+        _ambient.value = _ambient.value.copy(micActive = on || microphoneRunning, soundOverDb = 0)
     }
 
     companion object {

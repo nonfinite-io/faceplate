@@ -89,6 +89,7 @@ class MqttBridge(
                 device.maintenanceMode.map { },
                 device.stateVersion.map { },
                 device.sounds.playingUrl.map { },
+                device.stream.status.map { },
                 device.ambient.ambient.map { it.lux?.let { l -> (l / 5).roundToInt() } }.distinctUntilChanged().map { },
                 device.ambient.ambient.map { it.micActive }.distinctUntilChanged().map { },
                 flow { while (true) { emit(Unit); delay(STATE_TICK_MS) } },
