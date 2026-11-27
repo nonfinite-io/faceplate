@@ -15,8 +15,10 @@ APK into that folder and writes latest.json beside it. Python 3 standard library
   with an APK you already have (no GitHub involved):
       python3 scripts/homekiosk_fetch.py --apk homekiosk-1.2.3.apk --dest /Volumes/config/www/homekiosk
 
-The repository is private, so GitHub needs a token: a fine-grained personal access token limited to this one
-repository with "Contents: Read-only" is enough.
+While the repository is private GitHub needs a token: a fine-grained personal access token limited to this one
+repository with "Contents: Read-only" is enough. A public repository needs none.
+
+The Home Kiosk integration (custom_components/homekiosk, installed through HACS) does the same without this script.
 """
 import argparse
 import hashlib
@@ -52,7 +54,7 @@ def _open(url, token, accept):
             return urllib.request.urlopen(urllib.request.Request(e.headers["Location"], headers={"User-Agent": "homekiosk-fetch"}), timeout=30)
         if e.code in (401, 403, 404):
             raise SystemExit(
-                "GitHub answered %d for %s. The repository is private: check the token (README, Updates)%s"
+                "GitHub answered %d for %s. If the repository is private, check the token (README, Updates)%s"
                 % (e.code, url, "" if token else "; none was given")
             )
         raise
