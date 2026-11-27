@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Home Kiosk updates",
-        "description": "Home Assistant downloads each new Home Kiosk release into its www folder, and the tablets update from there over the LAN.",
+        "description": "Home Assistant downloads each new Home Kiosk release and hands it to the tablets over the LAN. A tablet needs its Home Assistant access token set to get it.",
         "data": {
           "repository": "GitHub repository",
           "token": "GitHub token (optional)",

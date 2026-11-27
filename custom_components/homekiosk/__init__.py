@@ -1,14 +1,15 @@
-"""Home Kiosk: keeps the newest app release in Home Assistant's www folder, where the tablets get their updates."""
+"""Home Kiosk: keeps the newest app release in Home Assistant and hands it to the tablets, which have to log in for it."""
 
 from __future__ import annotations
 
 import os
 
-from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
+from .const import DOMAIN
 from .coordinator import HomeKioskConfigEntry, HomeKioskCoordinator
+from .http import UpdateFileView
 
 PLATFORMS = [Platform.BUTTON, Platform.SENSOR]
 
@@ -16,12 +17,10 @@ PLATFORMS = [Platform.BUTTON, Platform.SENSOR]
 async def async_setup_entry(hass: HomeAssistant, entry: HomeKioskConfigEntry) -> bool:
     """Set up from the config entry."""
     coordinator = HomeKioskCoordinator(hass, entry)
-    www = hass.config.path("www")
-    had_www = await hass.async_add_executor_job(os.path.isdir, www)
     await hass.async_add_executor_job(lambda: os.makedirs(coordinator.folder, exist_ok=True))
-    if not had_www:
-        # Home Assistant only serves /local/ when www existed as it started; do what it would have done.
-        await hass.http.async_register_static_paths([StaticPathConfig("/local", www, False)])
+    if DOMAIN not in hass.data:  # a view stays registered for as long as Home Assistant runs
+        hass.data[DOMAIN] = True
+        hass.http.register_view(UpdateFileView(coordinator.folder))
 
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator

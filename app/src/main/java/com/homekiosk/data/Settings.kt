@@ -117,7 +117,7 @@ data class KioskSettings(
     val kioskMode: Boolean = false,
     /** Required to open the settings from the kiosk (five taps in the top-left corner). Empty = no PIN. */
     val settingsPin: String = "",
-    /** Where the updater reads `latest.json`; empty = `/local/homekiosk/latest.json` on Home Assistant. */
+    /** Where the updater reads `latest.json`; empty = `/api/homekiosk/latest.json` on Home Assistant. */
     val updateUrl: String = "",
     /** The welcome page was dismissed by saving a start URL. */
     val setupDone: Boolean = false,

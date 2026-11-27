@@ -37,10 +37,11 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
- * Updates the app from Home Assistant, so the tablet never needs adb again: Home Assistant's `www` folder holds the
- * newest APK and a small `latest.json` beside it (`scripts/homekiosk_fetch.py` puts them there). The tablet reads the
- * manifest every hour and when asked, shows the result as an `update` entity, and on *Install* downloads the APK,
- * checks its SHA-256 and hands it to Android's package installer. A device owner installs silently; otherwise
+ * Updates the app from Home Assistant, so the tablet never needs adb again: the Home Kiosk integration there keeps
+ * the newest APK and a small `latest.json`, and hands them out only to a caller with an access token (the tablet uses
+ * the long-lived token from Settings). The tablet reads the manifest every hour and when asked, shows the result as
+ * an `update` entity, and on *Install* downloads the APK, checks its SHA-256 and hands it to Android's package
+ * installer. A device owner installs silently; otherwise
  * Android asks on the tablet. Android itself only accepts an APK signed with the same key as the installed app.
  */
 class Updater(private val context: Context, private val scope: CoroutineScope, private val settings: StateFlow<KioskSettings>) {
@@ -88,9 +89,10 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
         }
         _state.update { it.copy(checking = true) }
         return try {
-            val request = Request.Builder().url(url).header("Cache-Control", "no-cache").build()
+            val request = request(url).header("Cache-Control", "no-cache").build()
             val manifest = http.newCall(request).execute().use { r ->
-                if (r.code == 404) throw IOException("nothing is published at $url yet")
+                if (r.code == 404) throw IOException("nothing is published at $url yet (is the Home Kiosk integration set up in Home Assistant?)")
+                refuseIfNotAllowed(r.code)
                 if (!r.isSuccessful) throw IOException("HTTP ${r.code} from $url")
                 Updates.parseManifest(r.body.string(), url)
             }
@@ -109,6 +111,27 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
             _state.update { it.copy(checking = false, message = "Couldn't check for updates: ${e.message}") }
             null
         }
+    }
+
+    /**
+     * A request for [url]. Home Assistant gets the access token, nothing else does (and OkHttp drops it on a redirect
+     * to another host). Without a token Home Assistant isn't asked at all: it counts that as a failed login.
+     */
+    private fun request(url: String): Request.Builder {
+        val s = settings.value
+        val builder = Request.Builder().url(url)
+        if (Updates.onHomeAssistant(url, s.haBaseUrl)) {
+            if (s.haToken.isNotBlank()) {
+                builder.header("Authorization", "Bearer ${s.haToken}")
+            } else if (Updates.needsLogin(url, s.haBaseUrl)) {
+                throw IOException("Home Assistant only hands out updates with an access token; enter one under Settings, Home Assistant")
+            }
+        }
+        return builder
+    }
+
+    private fun refuseIfNotAllowed(code: Int) {
+        if (code == 401 || code == 403) throw IOException("Home Assistant didn't accept the access token (Settings, Home Assistant)")
     }
 
     private fun install() {
@@ -141,7 +164,8 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
         dir.listFiles()?.forEach { it.delete() }
         val file = File(dir, "homekiosk-${manifest.version}.apk")
         val digest = MessageDigest.getInstance("SHA-256")
-        http.newCall(Request.Builder().url(manifest.apkUrl).build()).execute().use { r ->
+        http.newCall(request(manifest.apkUrl).build()).execute().use { r ->
+            refuseIfNotAllowed(r.code)
             if (!r.isSuccessful) throw IOException("HTTP ${r.code} from ${manifest.apkUrl}")
             val total = r.body.contentLength()
             if (total > MAX_APK_BYTES) throw IOException("the file at ${manifest.apkUrl} is too big to be this app")

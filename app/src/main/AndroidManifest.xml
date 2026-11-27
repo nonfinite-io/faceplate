@@ -23,7 +23,7 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Optional: lets "Bring to foreground" from Home Assistant open the app while another app is on screen. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <!-- Updates from Home Assistant's www folder (update/Updater): the app installs its own newer version. -->
+    <!-- Updates from Home Assistant (update/Updater): the app installs its own newer version. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Package visibility (Android 11+): the tablet's text-to-speech engines (Google's, Amazon's) must be visible. -->

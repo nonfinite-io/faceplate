@@ -10,10 +10,10 @@ import org.junit.Test
 
 class UpdatesTest {
     private val sha = "ab".repeat(32)
-    private val url = "http://192.168.1.10:8123/local/homekiosk/latest.json"
+    private val url = "http://192.168.1.10:8123/api/homekiosk/latest.json"
 
     @Test
-    fun `the manifest lives in Home Assistant's www folder unless set otherwise`() {
+    fun `the manifest comes from the Home Kiosk integration unless set otherwise`() {
         assertEquals(url, Updates.manifestUrl("", "http://192.168.1.10:8123"))
         assertEquals(url, Updates.manifestUrl("  ", "http://192.168.1.10:8123/"))
         assertEquals("http://nas/kiosk.json", Updates.manifestUrl(" http://nas/kiosk.json ", "http://192.168.1.10:8123"))
@@ -21,14 +21,30 @@ class UpdatesTest {
     }
 
     @Test
+    fun `only Home Assistant itself gets the access token`() {
+        val ha = "http://192.168.1.10:8123"
+        assertTrue(Updates.onHomeAssistant(url, ha))
+        assertTrue(Updates.onHomeAssistant("http://192.168.1.10:8123/api/homekiosk/homekiosk-1.2.3.apk", "$ha/"))
+        assertFalse(Updates.onHomeAssistant("http://192.168.1.10/api/homekiosk/latest.json", ha))
+        assertFalse(Updates.onHomeAssistant("https://192.168.1.10:8123/api/homekiosk/latest.json", ha))
+        assertFalse(Updates.onHomeAssistant("http://nas/kiosk.json", ha))
+        assertFalse(Updates.onHomeAssistant(url, ""))
+        assertFalse(Updates.onHomeAssistant("nonsense", ha))
+        // Without a token Home Assistant's API isn't asked at all; a plain file on it or elsewhere still is.
+        assertTrue(Updates.needsLogin(url, ha))
+        assertFalse(Updates.needsLogin("$ha/local/kiosk/latest.json", ha))
+        assertFalse(Updates.needsLogin("http://nas/api/kiosk.json", ha))
+    }
+
+    @Test
     fun `a manifest names the version, the apk beside it and its checksum`() {
         val m = Updates.parseManifest("""{"version":"v1.2.3","apk":"homekiosk-1.2.3.apk","sha256":"${sha.uppercase()}","notes":" Fixes. ","extra":1}""", url)
         assertEquals("1.2.3", m.version)
-        assertEquals("http://192.168.1.10:8123/local/homekiosk/homekiosk-1.2.3.apk", m.apkUrl)
+        assertEquals("http://192.168.1.10:8123/api/homekiosk/homekiosk-1.2.3.apk", m.apkUrl)
         assertEquals(sha, m.sha256)
         assertEquals("Fixes.", m.notes)
         // No apk: the conventional file name. A full URL is kept. null notes are no notes.
-        assertEquals("http://192.168.1.10:8123/local/homekiosk/homekiosk-0.2.0.apk", Updates.parseManifest("""{"version":"0.2.0","sha256":"$sha","notes":null}""", url).apkUrl)
+        assertEquals("http://192.168.1.10:8123/api/homekiosk/homekiosk-0.2.0.apk", Updates.parseManifest("""{"version":"0.2.0","sha256":"$sha","notes":null}""", url).apkUrl)
         assertEquals("", Updates.parseManifest("""{"version":"0.2.0","sha256":"$sha","notes":null}""", url).notes)
         assertEquals("http://nas/k.apk", Updates.parseManifest("""{"version":"0.2.0","apk":"http://nas/k.apk","sha256":"$sha"}""", url).apkUrl)
     }

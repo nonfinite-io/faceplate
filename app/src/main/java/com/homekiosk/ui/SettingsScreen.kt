@@ -523,7 +523,7 @@ fun SettingsScreen(
                                         }
                                         Hint("New versions are also offered in Home Assistant, as this tablet's App update; Install there updates the tablet.")
                                         TextRow("Update file", settings.updateUrl, KeyboardType.Uri, placeholder = Updates.manifestUrl("", settings.haBaseUrl)) { v -> update { it.copy(updateUrl = v) } }
-                                        Hint("Empty: latest.json in Home Assistant's www/homekiosk folder, next to the APK (README, Updates).")
+                                        Hint("Empty: the Home Kiosk integration in Home Assistant, which wants the access token from the Home Assistant tab (README, Updates).")
                                         if (isOwner) {
                                             Hint("Device owner: updates install without a prompt.")
                                         } else {
