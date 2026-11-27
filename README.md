@@ -59,7 +59,10 @@ the broker (and, when you switch the camera stream on, to the recorder that logs
    *Show the dashboard.*
 3. Log in to Home Assistant on the page once (tick *Keep me logged in*).
 4. Five taps in the top-left corner → **Settings**. The settings are grouped into tabs, listed down the left side
-   (*Dashboard*, *Screen*, *Wake & sensors*, *Home Assistant*, *Speech*, *Kiosk*, *Updates*, *About*):
+   (*Dashboard*, *Screen*, *Wake & sensors*, *Home Assistant*, *Speech*, *Kiosk*, *Updates*, *About*). At the foot
+   of a tab, **Load defaults for this section** (tap twice) puts that tab's settings back to how the app came. It
+   never touches the access token, a password, the PIN, or the tablet's connection to Home Assistant (start page,
+   address, MQTT link, device name and id), so the *Dashboard* and *Home Assistant* tabs have no such button:
    - **Speech**: pick the Home Assistant engine that should speak (the list comes from Home Assistant; add Google
      Translate text-to-speech there first if you want Google's voice), *Test speech*. Or switch to the tablet engine.
    - **Screen**: brightness, screensaver and screen-off timers, what "off" means.
@@ -165,13 +168,19 @@ network (Blue Iris, Frigate, Home Assistant's own camera integrations, VLC, ffmp
   set. Allow the **Camera**, and for sound the **Microphone**, when the tablet asks.
 - **Addresses** (the tab shows them with the tablet's current address and a *Copy* button):
   - video and sound: `rtsp://<tablet>:8554/live` (H.264, AAC-LC 16 kHz mono; RTP over TCP or UDP)
-  - still picture: `http://<tablet>:8080/snapshot.jpg` (640×480)
-  - Motion JPEG: `http://<tablet>:8080/mjpeg` (640×480, about four pictures a second)
+  - still picture: `http://<tablet>:8999/snapshot.jpg` (640×480)
+  - Motion JPEG: `http://<tablet>:8999/mjpeg` (640×480, about four pictures a second)
 - **ONVIF-compatible**: the tablet answers a recorder's camera search (WS-Discovery) and the ONVIF requests a
   recorder uses to set a camera up by itself: device information, profiles, stream address, snapshot address. The
-  ONVIF address is `http://<tablet>:8080/onvif/device_service`, the login is the stream's user name and password.
-  It only describes the stream; nothing can be changed through it, and there is no PTZ, events or recording
-  control. It is not a certified ONVIF device. *Let recorders find the camera (ONVIF)* on the tab switches it off.
+  ONVIF address is `http://<tablet>:8999/onvif/device_service`, the login is the stream's user name and password.
+  It only describes the stream; nothing can be changed through it, and there is no PTZ or recording control.
+- **Trigger events**: the tablet's own movement and sound detection are offered as ONVIF events (pull point), under
+  the names recorders listen for: `RuleEngine/CellMotionDetector/Motion`, `VideoSource/MotionAlarm` and
+  `AudioAnalytics/Audio/DetectedSound`. Movement stays on for 10 s after the last change in the picture, a sound
+  for 5 s. In Blue Iris, tick *Get ONVIF trigger events* on the camera's Video tab. The sensitivity is the one on
+  the Wake tab; the detectors run for the recorder also when wake and the Home Assistant sensors are off. It is not a certified ONVIF device. *Let recorders find the camera (ONVIF)* on the tab switches it off.
+- **Ports**: Android keeps ports below 1024 from apps, so the usual 80 and 554 are not possible. Pictures and ONVIF
+  are on 8999, the port Blue Iris tries for ONVIF by itself, and RTSP is on 8554. All of them can be changed.
 - **Blue Iris**: add a camera, *Network IP*, the tablet's address, port 8554, the user name and password, *RTSP
   H.264/H.265/MJPG/MPEG4*, video path `/live`. Give the tablet a fixed address in the router.
 - **Login**: every request needs it, as Digest (the password never crosses the network) or Basic. Ten wrong logins

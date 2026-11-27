@@ -106,6 +106,7 @@ class CameraStream(private val context: Context, private val settings: StateFlow
     private var rtsp: RtspServer? = null
     private var http: CameraHttpServer? = null
     private var discovery: OnvifDiscovery? = null
+    @Volatile private var events: OnvifEvents? = null
     private var multicastLock: WifiManager.MulticastLock? = null
     private var encoder: VideoEncoder? = null
     private var demand = false
@@ -153,6 +154,15 @@ class CameraStream(private val context: Context, private val settings: StateFlow
         }
     }
 
+    /** The detectors saw movement or heard a sound: recorders that asked for trigger events are told. Any thread. */
+    fun motionSeen() {
+        events?.motion()
+    }
+
+    fun soundHeard() {
+        events?.sound()
+    }
+
     /** The newest camera picture while the stream runs, else null. Any thread; may wait a moment for a frame. */
     fun picture(): Picture? = if (liveRtsp != null) camera.picture() else null
 
@@ -177,12 +187,15 @@ class CameraStream(private val context: Context, private val settings: StateFlow
         }
         if (c.httpPort != 0 && serverError == null) {
             val info = if (c.onvif) onvifInfo(c) else null
-            val onvif = info?.let { i -> OnvifService(c.user, c.password, throttle, { i }, log = { Log.i(TAG, it) }) }
+            val triggers = if (info != null) OnvifEvents() else null
+            val onvif = info?.let { i -> OnvifService(c.user, c.password, throttle, { i }, log = { Log.i(TAG, it) }, events = triggers) }
             val web = CameraHttpServer(c.httpPort, auth, throttle, ::picture, log = { Log.i(TAG, it) }, extra = onvif?.let { o -> o::handle })
             try {
                 web.start()
                 http = web
                 if (info != null) startDiscovery(info)
+                triggers?.start()
+                events = triggers
             } catch (e: Exception) {
                 // The stream itself works without it; the settings page says the pictures don't.
                 Log.w(TAG, "no HTTP on port ${c.httpPort}: ${e.message}")
@@ -206,6 +219,8 @@ class CameraStream(private val context: Context, private val settings: StateFlow
         http?.stop()
         http = null
         stopDiscovery()
+        events?.stop()
+        events = null
         releaseEncoder()
         audioOn = false
         audio.setEncoding(false)

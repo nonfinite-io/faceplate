@@ -78,11 +78,11 @@ class AmbientController(
     }
 
     /**
-     * A reduced frame from the camera stream. The detectors only look at it while movement is wanted (wake on movement
-     * or motion sensing); the picture itself is the stream's business.
+     * A reduced frame from the camera stream. The detectors only look at it while movement is wanted (wake on movement,
+     * motion sensing, or a recorder's trigger events); the picture itself is the stream's business.
      */
     fun onStreamFrame(frame: CameraWatcher.Frame) {
-        if (settings.value.cameraWanted) onCameraFrame(frame)
+        if (settings.value.cameraWanted || settings.value.streamEvents) onCameraFrame(frame)
     }
 
     /** The camera stream opened or closed the microphone. */
@@ -93,7 +93,7 @@ class AmbientController(
 
     /** The loudness of a tenth of a second of the camera stream's sound, while loudness is wanted (wake on sound or sound sensing). */
     fun onStreamSoundLevel(levelDb: Double, timeMs: Long) {
-        if (settings.value.microphoneWanted) onSoundLevel(levelDb, timeMs)
+        if (settings.value.microphoneWanted || settings.value.streamEvents) onSoundLevel(levelDb, timeMs)
     }
 
     fun start() = lightSensor.start()

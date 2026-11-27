@@ -63,11 +63,27 @@ class SettingsStoreTest {
         store.update { it.copy(streamUser = "blue iris", streamPassword = " p:w ", streamResolution = StreamResolution.SD, streamLens = StreamLens.BACK, streamAudio = false) }
         val again = SettingsStore(context).settings.value
         assertEquals(true, again.streamReady)
+        assertEquals(true, again.streamEvents) // with ONVIF on, recorders can ask for movement and sound
         assertEquals("blueiris", again.streamUser) // no spaces, colons or quotes in the name
         assertEquals(" p:w ", again.streamPassword) // the password is kept exactly as typed
         assertEquals(StreamResolution.SD, again.streamResolution)
         assertEquals(StreamLens.BACK, again.streamLens)
         assertEquals(false, again.microphoneNeeded)
+    }
+
+    @Test
+    fun `a tablet on the first pictures port moves to the one Blue Iris looks at, once`() {
+        val context = RuntimeEnvironment.getApplication()
+        val prefs = context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+        prefs.edit().clear().putInt("streamHttpPort", 8080).apply()
+        val store = SettingsStore(context)
+        assertEquals(8999, store.settings.value.streamHttpPort)
+        store.update { it.copy(streamHttpPort = 8080) } // chosen on purpose now: it stays
+        assertEquals(8080, SettingsStore(context).settings.value.streamHttpPort)
+        prefs.edit().clear().putInt("streamHttpPort", 9090).apply()
+        assertEquals(9090, SettingsStore(context).settings.value.streamHttpPort) // an own port was never touched
+        prefs.edit().clear().apply()
+        assertEquals(8999, SettingsStore(context).settings.value.streamHttpPort)
     }
 
     @Test
@@ -77,12 +93,12 @@ class SettingsStoreTest {
         assertEquals("cams/kitchen1", s.streamPath)
         assertEquals(30, s.streamFps)
         assertEquals(250, s.streamBitrateKbps)
-        assertEquals(8080, s.streamHttpPort)
+        assertEquals(8999, s.streamHttpPort)
         assertEquals("live", KioskSettings(streamPath = " / ").normalized().streamPath)
         assertEquals(0, KioskSettings(streamHttpPort = 0).normalized().streamHttpPort) // pictures over HTTP switched off
         // The pictures need a port of their own.
-        assertEquals(8080, KioskSettings(streamPort = 9000, streamHttpPort = 9000).normalized().streamHttpPort)
-        assertEquals(8081, KioskSettings(streamPort = 8080, streamHttpPort = 8080).normalized().streamHttpPort)
+        assertEquals(8999, KioskSettings(streamPort = 9000, streamHttpPort = 9000).normalized().streamHttpPort)
+        assertEquals(9000, KioskSettings(streamPort = 8999, streamHttpPort = 8999).normalized().streamHttpPort)
     }
 
     @Test

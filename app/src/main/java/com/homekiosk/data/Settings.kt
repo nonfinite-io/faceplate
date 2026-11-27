@@ -157,7 +157,7 @@ data class KioskSettings(
     val streamLens: StreamLens = StreamLens.FRONT,
     /** The microphone's sound travels with the picture. */
     val streamAudio: Boolean = true,
-    /** Where still pictures and MJPEG are served (http://tablet:8080/snapshot.jpg); 0 = not at all. */
+    /** Where still pictures and MJPEG are served (http://tablet:8999/snapshot.jpg); 0 = not at all. */
     val streamHttpPort: Int = STREAM_HTTP_PORT_DEFAULT,
     /** Recorders can find the camera and read its stream address the ONVIF way (needs [streamHttpPort]). */
     val streamOnvif: Boolean = true,
@@ -167,6 +167,9 @@ data class KioskSettings(
      * [streamAudio], the microphone) and feeds the motion and sound detectors itself.
      */
     val streamReady: Boolean get() = streamEnabled && streamUser.isNotEmpty() && streamPassword.isNotEmpty()
+
+    /** Recorders can ask the stream for movement and sound the ONVIF way, so the detectors run for them too. */
+    val streamEvents: Boolean get() = streamReady && streamOnvif && streamHttpPort != 0
 
     /** The microphone permission is needed: for the loudness measuring or for the stream's sound. */
     val microphoneNeeded: Boolean get() = microphoneWanted || (streamEnabled && streamAudio)
@@ -196,7 +199,10 @@ data class KioskSettings(
         const val SETTINGS_TAPS_MAX = 8
         const val SETTINGS_TAPS_DEFAULT = 5
         const val STREAM_PORT_DEFAULT = 8554
-        const val STREAM_HTTP_PORT_DEFAULT = 8080
+        /** The port Blue Iris tries for ONVIF when it inspects a camera, so its search finds the tablet as it is. */
+        const val STREAM_HTTP_PORT_DEFAULT = 8999
+        /** The default before that; a tablet still on it moves to the new one once. */
+        const val STREAM_HTTP_PORT_OLD_DEFAULT = 8080
         /** Ports below 1024 are reserved for the system on Android. */
         const val STREAM_PORT_MIN = 1024
         const val STREAM_PORT_MAX = 65_535
@@ -329,7 +335,9 @@ class SettingsStore(context: Context) {
             streamBitrateKbps = getInt(K_STREAM_BITRATE, d.streamBitrateKbps),
             streamLens = enum(getString(K_STREAM_LENS, null), d.streamLens),
             streamAudio = getBoolean(K_STREAM_AUDIO, d.streamAudio),
-            streamHttpPort = getInt(K_STREAM_HTTP_PORT, d.streamHttpPort),
+            streamHttpPort = getInt(K_STREAM_HTTP_PORT, d.streamHttpPort).let {
+                if (it == KioskSettings.STREAM_HTTP_PORT_OLD_DEFAULT && !getBoolean(K_STREAM_HTTP_PORT_MOVED, false)) d.streamHttpPort else it
+            },
             streamOnvif = getBoolean(K_STREAM_ONVIF, d.streamOnvif),
         ).normalized()
     }
@@ -387,6 +395,7 @@ class SettingsStore(context: Context) {
         putString(K_STREAM_LENS, s.streamLens.name)
         putBoolean(K_STREAM_AUDIO, s.streamAudio)
         putInt(K_STREAM_HTTP_PORT, s.streamHttpPort)
+        putBoolean(K_STREAM_HTTP_PORT_MOVED, true) // from here on, 8080 is someone's own choice
         putBoolean(K_STREAM_ONVIF, s.streamOnvif)
     }
 
@@ -446,6 +455,7 @@ class SettingsStore(context: Context) {
         private const val K_STREAM_LENS = "streamLens"
         private const val K_STREAM_AUDIO = "streamAudio"
         private const val K_STREAM_HTTP_PORT = "streamHttpPort"
+        private const val K_STREAM_HTTP_PORT_MOVED = "streamHttpPortMoved"
         private const val K_STREAM_ONVIF = "streamOnvif"
 
         /** Clamps every value to its range so a bad command can't store nonsense. */
