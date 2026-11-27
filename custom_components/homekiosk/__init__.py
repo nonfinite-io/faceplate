@@ -4,15 +4,22 @@ from __future__ import annotations
 
 import os
 
-from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+import voluptuous as vol
 
-from .backup import BackupFileView, BackupListView, BackupSaveView
-from .const import DOMAIN
+from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+
+from .backup import DEVICE, NAME, BackupFileView, BackupListView, BackupSaveView, delete_backup
+from .const import ATTR_DEVICE_ID, ATTR_NAME, BACKUP_FOLDER, DOMAIN, SERVICE_DELETE_BACKUP, SIGNAL_BACKUPS
 from .coordinator import HomeKioskConfigEntry, HomeKioskCoordinator
 from .http import UpdateFileView
 
-PLATFORMS = [Platform.BUTTON, Platform.SENSOR]
+PLATFORMS = [Platform.BUTTON, Platform.SELECT, Platform.SENSOR]
+
+DELETE_BACKUP_SCHEMA = vol.Schema({vol.Required(ATTR_DEVICE_ID): cv.string, vol.Required(ATTR_NAME): cv.string})
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: HomeKioskConfigEntry) -> bool:
@@ -24,6 +31,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomeKioskConfigEntry) ->
         # The backup list first: its address would also fit the update files' /api/homekiosk/<file>.
         for view in (BackupListView, BackupSaveView, BackupFileView, UpdateFileView):
             hass.http.register_view(view(coordinator.folder))
+        _register_services(hass, os.path.join(coordinator.folder, BACKUP_FOLDER))
 
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
@@ -39,3 +47,17 @@ async def async_unload_entry(hass: HomeAssistant, entry: HomeKioskConfigEntry) -
 
 async def _reload(hass: HomeAssistant, entry: HomeKioskConfigEntry) -> None:
     await hass.config_entries.async_reload(entry.entry_id)
+
+
+def _register_services(hass: HomeAssistant, folder: str) -> None:
+    """homekiosk.delete_backup: remove one settings backup, named as the backup list and the sensors name it."""
+
+    async def delete(call: ServiceCall) -> None:
+        device, name = call.data[ATTR_DEVICE_ID].strip(), call.data[ATTR_NAME].strip()
+        if not DEVICE.fullmatch(device) or not NAME.fullmatch(name):
+            raise ServiceValidationError("device_id is a tablet's device id and name a backup's file name, like 20261127-031500.json")
+        if not await hass.async_add_executor_job(delete_backup, folder, device, name):
+            raise ServiceValidationError(f"There is no backup {name} of {device}")
+        async_dispatcher_send(hass, SIGNAL_BACKUPS)
+
+    hass.services.async_register(DOMAIN, SERVICE_DELETE_BACKUP, delete, schema=DELETE_BACKUP_SCHEMA)

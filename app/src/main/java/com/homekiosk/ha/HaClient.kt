@@ -73,6 +73,18 @@ class HaClient(private val settings: StateFlow<KioskSettings>) {
         http.newCall(request(SettingsBackup.filePath(info)).get().build()).execute().use { it.backupBodyOrThrow() }
     }
 
+    /** Removes one backup from Home Assistant. */
+    suspend fun deleteBackup(info: BackupInfo) {
+        withContext(Dispatchers.IO) {
+            http.newCall(request(SettingsBackup.filePath(info)).delete().build()).execute().use { r ->
+                // An integration from before 0.4.4 knows the address but not how to delete there.
+                if (r.code == 405) throw IOException("Home Assistant's Home Kiosk integration is older than 0.4.4 and can't delete backups yet")
+                if (r.code == 404) throw IOException("Home Assistant no longer has that backup")
+                r.backupBodyOrThrow()
+            }
+        }
+    }
+
     /** The backups live in the Home Kiosk integration; without it (or with one older than 0.4.0) the address doesn't exist. */
     private fun Response.backupBodyOrThrow(): String {
         if (code == 404) throw IOException("Home Assistant has no place for backups yet: its Home Kiosk integration is missing or older than 0.4.0")

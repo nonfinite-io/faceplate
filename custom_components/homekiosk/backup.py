@@ -50,6 +50,22 @@ def _save(folder: str, device: str, body: bytes, now: datetime) -> str:
     return name
 
 
+def delete_backup(folder: str, device: str, name: str) -> bool:
+    """Removes one backup, and the tablet's folder with its last one. False when there is no such backup."""
+    if not DEVICE.fullmatch(device) or not NAME.fullmatch(name):
+        return False
+    target = os.path.join(folder, device)
+    try:
+        os.remove(os.path.join(target, name))
+    except FileNotFoundError:
+        return False
+    try:
+        os.rmdir(target)  # only succeeds when nothing is left in it
+    except OSError:
+        pass
+    return True
+
+
 def _text(value: Any) -> str:
     return value[:100] if isinstance(value, str) else ""
 
@@ -131,7 +147,7 @@ class BackupSaveView(HomeAssistantView):
 
 
 class BackupFileView(HomeAssistantView):
-    """GET /api/homekiosk/backups/<device>/<name>: one backup, to restore it."""
+    """/api/homekiosk/backups/<device>/<name>: GET one backup to restore it, DELETE to remove it."""
 
     url = API_PATH + "/backups/{device}/{name}"
     name = f"api:{DOMAIN}:backup_file"
@@ -149,3 +165,10 @@ class BackupFileView(HomeAssistantView):
         if not await hass.async_add_executor_job(os.path.isfile, path):
             raise web.HTTPNotFound
         return web.FileResponse(path, headers={"Cache-Control": "no-store"})
+
+    async def delete(self, request: web.Request, device: str, name: str) -> web.Response:
+        hass = request.app["hass"]
+        if not await hass.async_add_executor_job(delete_backup, self._folder, device, name):
+            raise web.HTTPNotFound
+        async_dispatcher_send(hass, SIGNAL_BACKUPS)
+        return self.json({"deleted": name})

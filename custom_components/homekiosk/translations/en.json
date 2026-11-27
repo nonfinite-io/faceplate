@@ -68,6 +68,14 @@
     "button": {
       "check_now": {
         "name": "Check for new release"
+      },
+      "delete_backup": {
+        "name": "Delete selected backup"
+      }
+    },
+    "select": {
+      "backup_choice": {
+        "name": "Settings backup"
       }
     }
   }

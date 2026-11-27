@@ -91,6 +91,7 @@ class LastBackup(BackupSensor):
         return {
             "tablet": newest["device_name"] or newest["device"],
             "device_id": newest["device"],
+            "file": newest["name"],
             "app_version": newest["app_version"],
             "automatic": newest["automatic"],
         }

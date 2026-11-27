@@ -449,6 +449,10 @@ Settings → **Backup** in the app keeps the tablet's settings in Home Assistant
   the tablet and are never sent; a restore leaves the ones the tablet has untouched.
 - **Nothing is public.** Like the update files, the backups lie outside `www`, and the integration only answers a
   caller with the access token (`/api/homekiosk/backups`). They are part of Home Assistant's own backups.
+- **Delete** next to a backup in the app's list (tap twice) removes it from Home Assistant. In Home Assistant
+  itself, pick one in the integration's **Settings backup** select and press **Delete selected backup**, or call
+  the `homekiosk.delete_backup` action with the `device_id` and `name` (the file name) of a backup. Both need
+  integration 0.4.4.
 - **In Home Assistant** the integration shows a **Last settings backup** sensor (the time, with the tablet's name,
   app version and whether it was automatic) and a **Settings backups** sensor (how many are kept, per tablet).
   They follow each backup as it arrives (integration 0.4.2).
