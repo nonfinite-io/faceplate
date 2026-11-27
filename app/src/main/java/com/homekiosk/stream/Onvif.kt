@@ -102,11 +102,14 @@ class OnvifService(
     private val info: () -> OnvifInfo,
     private val log: (String) -> Unit = {},
     private val now: () -> Long = System::currentTimeMillis,
+    /** Movement and sound for recorders that ask for trigger events; null = the camera offers none. */
+    private val events: OnvifEvents? = null,
 ) {
     /** Answers an ONVIF request; null when the request isn't one (the pictures' own paths go on as before). */
     fun handle(request: HttpRequest): HttpResponse? {
         val path = request.path.substringBefore('?').trimEnd('/').lowercase()
-        if (path != DEVICE_PATH && path != MEDIA_PATH) return null
+        val eventPath = events != null && (path == EVENT_PATH || path.startsWith("$EVENT_PATH/"))
+        if (path != DEVICE_PATH && path != MEDIA_PATH && !eventPath) return null
         if (request.method != "POST") return HttpResponse(405, "Method Not Allowed", "text/plain", "Only POST.".toByteArray())
         val envelope = OnvifXml.parse(request.body)?.documentElement
         val body = envelope?.let { with(OnvifXml) { it.child("Body") } }
@@ -128,11 +131,16 @@ class OnvifService(
         val i = info()
         val host = OnvifXml.host(request.localAddress.ifEmpty { request.headers["host"].orEmpty().substringBeforeLast(':') })
         val base = "http://$host:${i.httpPort}"
+        if (events != null && name in EVENT_ACTIONS) return eventAnswer(events, name, action, envelope, path, base)
         val answer = when (name) {
             "GetSystemDateAndTime" -> dateAndTime()
             "GetCapabilities" -> capabilities(base)
             "GetServices" -> services(base)
-            "GetServiceCapabilities" -> if (media) MEDIA_SERVICE_CAPABILITIES else DEVICE_SERVICE_CAPABILITIES
+            "GetServiceCapabilities" -> when {
+                events != null && (eventPath || action.namespaceURI == EVENT_NS) -> EVENT_SERVICE_CAPABILITIES
+                media -> MEDIA_SERVICE_CAPABILITIES
+                else -> DEVICE_SERVICE_CAPABILITIES
+            }
             "GetHostname" -> "<tds:GetHostnameResponse><tds:HostnameInformation><tt:FromDHCP>false</tt:FromDHCP><tt:Name>${hostname(i)}</tt:Name></tds:HostnameInformation></tds:GetHostnameResponse>"
             "GetDeviceInformation" -> "<tds:GetDeviceInformationResponse>" +
                 "<tds:Manufacturer>${x(i.manufacturer)}</tds:Manufacturer><tds:Model>${x(i.model)}</tds:Model>" +
@@ -206,6 +214,8 @@ class OnvifService(
         "<tt:Security><tt:TLS1.1>false</tt:TLS1.1><tt:TLS1.2>false</tt:TLS1.2><tt:OnboardKeyGeneration>false</tt:OnboardKeyGeneration>" +
         "<tt:AccessPolicyConfig>false</tt:AccessPolicyConfig><tt:X.509Token>false</tt:X.509Token><tt:SAMLToken>false</tt:SAMLToken>" +
         "<tt:KerberosToken>false</tt:KerberosToken><tt:RELToken>false</tt:RELToken></tt:Security></tt:Device>" +
+        (if (events != null) "<tt:Events><tt:XAddr>$base$EVENT_PATH</tt:XAddr><tt:WSSubscriptionPolicySupport>false</tt:WSSubscriptionPolicySupport>" +
+            "<tt:WSPullPointSupport>true</tt:WSPullPointSupport><tt:WSPausableSubscriptionManagerInterfaceSupport>false</tt:WSPausableSubscriptionManagerInterfaceSupport></tt:Events>" else "") +
         "<tt:Media><tt:XAddr>$base$MEDIA_PATH</tt:XAddr><tt:StreamingCapabilities><tt:RTPMulticast>false</tt:RTPMulticast>" +
         "<tt:RTP_TCP>true</tt:RTP_TCP><tt:RTP_RTSP_TCP>true</tt:RTP_RTSP_TCP></tt:StreamingCapabilities></tt:Media>" +
         "</tds:Capabilities></tds:GetCapabilitiesResponse>"
@@ -213,7 +223,8 @@ class OnvifService(
     private fun services(base: String): String {
         fun service(ns: String, path: String) = "<tds:Service><tds:Namespace>$ns</tds:Namespace><tds:XAddr>$base$path</tds:XAddr>" +
             "<tds:Version><tt:Major>2</tt:Major><tt:Minor>40</tt:Minor></tds:Version></tds:Service>"
-        return "<tds:GetServicesResponse>${service(DEVICE_NS, DEVICE_PATH)}${service(MEDIA_NS, MEDIA_PATH)}</tds:GetServicesResponse>"
+        return "<tds:GetServicesResponse>${service(DEVICE_NS, DEVICE_PATH)}${service(MEDIA_NS, MEDIA_PATH)}" +
+            (if (events != null) service(EVENT_NS, EVENT_PATH) else "") + "</tds:GetServicesResponse>"
     }
 
     private fun profile(i: OnvifInfo, element: String) = "<$element token=\"$PROFILE\" fixed=\"true\"><tt:Name>Main</tt:Name>" +
@@ -237,21 +248,95 @@ class OnvifService(
     private fun mediaUri(uri: String) = "<trt:MediaUri><tt:Uri>${x(uri)}</tt:Uri><tt:InvalidAfterConnect>false</tt:InvalidAfterConnect>" +
         "<tt:InvalidAfterReboot>false</tt:InvalidAfterReboot><tt:Timeout>PT0S</tt:Timeout></trt:MediaUri>"
 
+    // ---- trigger events (pull point) ---------------------------------------------------------------------------------
+
+    private fun eventAnswer(events: OnvifEvents, name: String, action: Element, envelope: Element, path: String, base: String): HttpResponse = with(OnvifXml) {
+        // The subscription is named by the address the request went to; some recorders only put it in the To header.
+        val to = envelope.child("Header")?.child("To")?.textContent.orEmpty()
+        val id = path.substringAfter("$EVENT_PATH/sub/", "").ifEmpty { to.substringAfter("$EVENT_PATH/sub/", "").substringBefore('?').trim().lowercase() }
+        val gone = { fault("s:Sender", "ter:InvalidArgVal", "No such subscription (any more); subscribe again.") }
+        when (name) {
+            "GetEventProperties" -> soap(200, "OK", EVENT_PROPERTIES, "$EVENT_NS/EventPortType/GetEventPropertiesResponse")
+            "CreatePullPointSubscription" -> {
+                val lifetime = OnvifEvents.duration(action.child("InitialTerminationTime")?.textContent) ?: OnvifEvents.DEFAULT_LIFETIME_MS
+                val created = events.subscribe(lifetime)
+                    ?: return fault("s:Receiver", "ter:Action", "Too many subscriptions; try again in a minute.")
+                soap(
+                    200, "OK",
+                    "<tev:CreatePullPointSubscriptionResponse><tev:SubscriptionReference><wsa:Address>$base$EVENT_PATH/sub/$created</wsa:Address></tev:SubscriptionReference>" +
+                        "<wsnt:CurrentTime>${utc(now())}</wsnt:CurrentTime><wsnt:TerminationTime>${utc(events.expires(created) ?: now())}</wsnt:TerminationTime>" +
+                        "</tev:CreatePullPointSubscriptionResponse>",
+                    "$EVENT_NS/EventPortType/CreatePullPointSubscriptionResponse",
+                )
+            }
+            "PullMessages" -> {
+                val timeout = OnvifEvents.duration(action.child("Timeout")?.textContent) ?: 0L
+                val limit = action.child("MessageLimit")?.textContent?.trim()?.toIntOrNull() ?: 16
+                val pulled = events.pull(id, timeout, limit) ?: return gone()
+                soap(
+                    200, "OK",
+                    "<tev:PullMessagesResponse><tev:CurrentTime>${utc(now())}</tev:CurrentTime><tev:TerminationTime>${utc(events.expires(id) ?: now())}</tev:TerminationTime>" +
+                        pulled.joinToString("") { notification(it) } + "</tev:PullMessagesResponse>",
+                    "$EVENT_NS/PullPointSubscription/PullMessagesResponse",
+                )
+            }
+            "Renew" -> {
+                val until = events.renew(id, OnvifEvents.duration(action.child("TerminationTime")?.textContent) ?: OnvifEvents.DEFAULT_LIFETIME_MS) ?: return gone()
+                soap(
+                    200, "OK", "<wsnt:RenewResponse><wsnt:TerminationTime>${utc(until)}</wsnt:TerminationTime><wsnt:CurrentTime>${utc(now())}</wsnt:CurrentTime></wsnt:RenewResponse>",
+                    "http://docs.oasis-open.org/wsn/bw-2/SubscriptionManager/RenewResponse",
+                )
+            }
+            "Unsubscribe" -> {
+                events.unsubscribe(id)
+                soap(200, "OK", "<wsnt:UnsubscribeResponse/>", "http://docs.oasis-open.org/wsn/bw-2/SubscriptionManager/UnsubscribeResponse")
+            }
+            else -> if (events.synchronize(id)) soap(200, "OK", "<tev:SetSynchronizationPointResponse/>", "$EVENT_NS/PullPointSubscription/SetSynchronizationPointResponse") else gone()
+        }
+    }
+
+    /** One change as recorders know it. Movement goes out under both names in use, since recorders listen for one or the other. */
+    private fun notification(e: OnvifEvents.Event): String {
+        val operation = if (e.initial) "Initialized" else "Changed"
+        fun message(topic: String, source: String, item: String) =
+            "<wsnt:NotificationMessage><wsnt:Topic Dialect=\"$TOPIC_DIALECT\">$topic</wsnt:Topic><wsnt:Message>" +
+                "<tt:Message UtcTime=\"${utc(e.timeMs)}\" PropertyOperation=\"$operation\"><tt:Source>$source</tt:Source>" +
+                "<tt:Data><tt:SimpleItem Name=\"$item\" Value=\"${e.active}\"/></tt:Data></tt:Message></wsnt:Message></wsnt:NotificationMessage>"
+        return when (e.kind) {
+            OnvifEvents.Kind.MOTION ->
+                message("tns1:RuleEngine/CellMotionDetector/Motion", RULE_SOURCE, "IsMotion") +
+                    message("tns1:VideoSource/MotionAlarm", "<tt:SimpleItem Name=\"Source\" Value=\"$VIDEO_SOURCE\"/>", "State")
+            OnvifEvents.Kind.SOUND -> message("tns1:AudioAnalytics/Audio/DetectedSound", AUDIO_RULE_SOURCE, "IsSoundDetected")
+        }
+    }
+
+    private fun utc(ms: Long): String {
+        val c = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = ms }
+        fun two(field: Int, add: Int = 0) = (c.get(field) + add).toString().padStart(2, '0')
+        return "${c.get(Calendar.YEAR)}-${two(Calendar.MONTH, 1)}-${two(Calendar.DAY_OF_MONTH)}T${two(Calendar.HOUR_OF_DAY)}:${two(Calendar.MINUTE)}:${two(Calendar.SECOND)}Z"
+    }
+
     private fun fault(code: String, subcode: String, reason: String): HttpResponse = soap(
         if (code == "s:Sender") 400 else 500, if (code == "s:Sender") "Bad Request" else "Internal Server Error",
         "<s:Fault><s:Code><s:Value>$code</s:Value><s:Subcode><s:Value>$subcode</s:Value></s:Subcode></s:Code>" +
             "<s:Reason><s:Text xml:lang=\"en\">${x(reason)}</s:Text></s:Reason></s:Fault>",
     )
 
-    private fun soap(code: Int, reason: String, body: String) = HttpResponse(
+    private fun soap(code: Int, reason: String, body: String, action: String? = null) = HttpResponse(
         code, reason, "application/soap+xml; charset=utf-8",
         ("<?xml version=\"1.0\" encoding=\"UTF-8\"?><s:Envelope xmlns:s=\"${OnvifXml.SOAP}\" xmlns:tds=\"$DEVICE_NS\" xmlns:trt=\"$MEDIA_NS\" " +
-            "xmlns:tt=\"$SCHEMA_NS\" xmlns:ter=\"http://www.onvif.org/ver10/error\"><s:Body>$body</s:Body></s:Envelope>").toByteArray(Charsets.UTF_8),
+            "xmlns:tt=\"$SCHEMA_NS\" xmlns:ter=\"http://www.onvif.org/ver10/error\" xmlns:tev=\"$EVENT_NS\" " +
+            "xmlns:wsnt=\"http://docs.oasis-open.org/wsn/b-2\" xmlns:wstop=\"http://docs.oasis-open.org/wsn/t-1\" " +
+            "xmlns:wsa=\"http://www.w3.org/2005/08/addressing\" xmlns:tns1=\"http://www.onvif.org/ver10/topics\" " +
+            "xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">" + (if (action != null) "<s:Header><wsa:Action>$action</wsa:Action></s:Header>" else "") +
+            "<s:Body>$body</s:Body></s:Envelope>").toByteArray(Charsets.UTF_8),
     )
 
     companion object {
         const val DEVICE_PATH = "/onvif/device_service"
         const val MEDIA_PATH = "/onvif/media_service"
+        const val EVENT_PATH = "/onvif/event_service"
+        const val EVENT_NS = "http://www.onvif.org/ver10/events/wsdl"
         const val DEVICE_NS = "http://www.onvif.org/ver10/device/wsdl"
         const val MEDIA_NS = "http://www.onvif.org/ver10/media/wsdl"
         const val SCHEMA_NS = "http://www.onvif.org/ver10/schema"
@@ -269,6 +354,37 @@ class OnvifService(
         private const val MEDIA_SERVICE_CAPABILITIES = "<trt:GetServiceCapabilitiesResponse><trt:Capabilities SnapshotUri=\"true\">" +
             "<trt:ProfileCapabilities MaximumNumberOfProfiles=\"1\"/><trt:StreamingCapabilities RTP_TCP=\"true\" RTP_RTSP_TCP=\"true\"/>" +
             "</trt:Capabilities></trt:GetServiceCapabilitiesResponse>"
+
+        private val EVENT_ACTIONS = setOf("GetEventProperties", "CreatePullPointSubscription", "PullMessages", "Renew", "Unsubscribe", "SetSynchronizationPoint")
+        private const val TOPIC_DIALECT = "http://www.onvif.org/ver10/tev/topicExpression/ConcreteSet"
+        private const val RULE_SOURCE = "<tt:SimpleItem Name=\"VideoSourceConfigurationToken\" Value=\"video_source_config\"/>" +
+            "<tt:SimpleItem Name=\"VideoAnalyticsConfigurationToken\" Value=\"analytics\"/><tt:SimpleItem Name=\"Rule\" Value=\"Movement\"/>"
+        private const val AUDIO_RULE_SOURCE = "<tt:SimpleItem Name=\"AudioSourceConfigurationToken\" Value=\"audio_source_config\"/>" +
+            "<tt:SimpleItem Name=\"AudioAnalyticsConfigurationToken\" Value=\"analytics\"/><tt:SimpleItem Name=\"Rule\" Value=\"Sound\"/>"
+        private const val EVENT_SERVICE_CAPABILITIES = "<tev:GetServiceCapabilitiesResponse><tev:Capabilities WSSubscriptionPolicySupport=\"false\" " +
+            "WSPullPointSupport=\"true\" WSPausableSubscriptionManagerInterfaceSupport=\"false\" MaxNotificationProducers=\"0\" " +
+            "MaxPullPoints=\"${OnvifEvents.MAX_SUBSCRIPTIONS}\" PersistentNotificationStorage=\"false\"/></tev:GetServiceCapabilitiesResponse>"
+
+        private fun topic(source: String, data: String) = "<tt:MessageDescription IsProperty=\"true\"><tt:Source>$source</tt:Source>" +
+            "<tt:Data><tt:SimpleItemDescription Name=\"$data\" Type=\"xs:boolean\"/></tt:Data></tt:MessageDescription>"
+        private const val RULE_DESCRIPTION = "<tt:SimpleItemDescription Name=\"VideoSourceConfigurationToken\" Type=\"tt:ReferenceToken\"/>" +
+            "<tt:SimpleItemDescription Name=\"VideoAnalyticsConfigurationToken\" Type=\"tt:ReferenceToken\"/><tt:SimpleItemDescription Name=\"Rule\" Type=\"xs:string\"/>"
+        private const val AUDIO_RULE_DESCRIPTION = "<tt:SimpleItemDescription Name=\"AudioSourceConfigurationToken\" Type=\"tt:ReferenceToken\"/>" +
+            "<tt:SimpleItemDescription Name=\"AudioAnalyticsConfigurationToken\" Type=\"tt:ReferenceToken\"/><tt:SimpleItemDescription Name=\"Rule\" Type=\"xs:string\"/>"
+
+        /** The kinds of events on offer, for a recorder that asks before it subscribes. */
+        private val EVENT_PROPERTIES = "<tev:GetEventPropertiesResponse>" +
+            "<tev:TopicNamespaceLocation>http://www.onvif.org/onvif/ver10/topics/topicns.xml</tev:TopicNamespaceLocation>" +
+            "<wsnt:FixedTopicSet>true</wsnt:FixedTopicSet><wstop:TopicSet>" +
+            "<tns1:RuleEngine><CellMotionDetector><Motion wstop:topic=\"true\">${topic(RULE_DESCRIPTION, "IsMotion")}</Motion></CellMotionDetector></tns1:RuleEngine>" +
+            "<tns1:VideoSource><MotionAlarm wstop:topic=\"true\">" +
+            "${topic("<tt:SimpleItemDescription Name=\"Source\" Type=\"tt:ReferenceToken\"/>", "State")}</MotionAlarm></tns1:VideoSource>" +
+            "<tns1:AudioAnalytics><Audio><DetectedSound wstop:topic=\"true\">${topic(AUDIO_RULE_DESCRIPTION, "IsSoundDetected")}</DetectedSound></Audio></tns1:AudioAnalytics>" +
+            "</wstop:TopicSet><wsnt:TopicExpressionDialect>$TOPIC_DIALECT</wsnt:TopicExpressionDialect>" +
+            "<wsnt:TopicExpressionDialect>http://docs.oasis-open.org/wsn/t-1/TopicExpression/Concrete</wsnt:TopicExpressionDialect>" +
+            "<tev:MessageContentFilterDialect>http://www.onvif.org/ver10/tev/messageContentFilter/ItemFilter</tev:MessageContentFilterDialect>" +
+            "<tev:MessageContentSchemaLocation>http://www.onvif.org/onvif/ver10/schema/onvif.xsd</tev:MessageContentSchemaLocation>" +
+            "</tev:GetEventPropertiesResponse>"
 
         /** How the camera describes itself to a search and to GetScopes. */
         fun scopes(i: OnvifInfo): List<String> = listOfNotNull(

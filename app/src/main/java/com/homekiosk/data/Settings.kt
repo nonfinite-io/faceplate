@@ -168,6 +168,9 @@ data class KioskSettings(
      */
     val streamReady: Boolean get() = streamEnabled && streamUser.isNotEmpty() && streamPassword.isNotEmpty()
 
+    /** Recorders can ask the stream for movement and sound the ONVIF way, so the detectors run for them too. */
+    val streamEvents: Boolean get() = streamReady && streamOnvif && streamHttpPort != 0
+
     /** The microphone permission is needed: for the loudness measuring or for the stream's sound. */
     val microphoneNeeded: Boolean get() = microphoneWanted || (streamEnabled && streamAudio)
 

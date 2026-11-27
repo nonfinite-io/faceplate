@@ -170,8 +170,12 @@ network (Blue Iris, Frigate, Home Assistant's own camera integrations, VLC, ffmp
 - **ONVIF-compatible**: the tablet answers a recorder's camera search (WS-Discovery) and the ONVIF requests a
   recorder uses to set a camera up by itself: device information, profiles, stream address, snapshot address. The
   ONVIF address is `http://<tablet>:8999/onvif/device_service`, the login is the stream's user name and password.
-  It only describes the stream; nothing can be changed through it, and there is no PTZ, events or recording
-  control. It is not a certified ONVIF device. *Let recorders find the camera (ONVIF)* on the tab switches it off.
+  It only describes the stream; nothing can be changed through it, and there is no PTZ or recording control.
+- **Trigger events**: the tablet's own movement and sound detection are offered as ONVIF events (pull point), under
+  the names recorders listen for: `RuleEngine/CellMotionDetector/Motion`, `VideoSource/MotionAlarm` and
+  `AudioAnalytics/Audio/DetectedSound`. Movement stays on for 10 s after the last change in the picture, a sound
+  for 5 s. In Blue Iris, tick *Get ONVIF trigger events* on the camera's Video tab. The sensitivity is the one on
+  the Wake tab; the detectors run for the recorder also when wake and the Home Assistant sensors are off. It is not a certified ONVIF device. *Let recorders find the camera (ONVIF)* on the tab switches it off.
 - **Ports**: Android keeps ports below 1024 from apps, so the usual 80 and 554 are not possible. Pictures and ONVIF
   are on 8999, the port Blue Iris tries for ONVIF by itself, and RTSP is on 8554. All of them can be changed.
 - **Blue Iris**: add a camera, *Network IP*, the tablet's address, port 8554, the user name and password, *RTSP

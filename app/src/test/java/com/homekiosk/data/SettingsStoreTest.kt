@@ -63,6 +63,7 @@ class SettingsStoreTest {
         store.update { it.copy(streamUser = "blue iris", streamPassword = " p:w ", streamResolution = StreamResolution.SD, streamLens = StreamLens.BACK, streamAudio = false) }
         val again = SettingsStore(context).settings.value
         assertEquals(true, again.streamReady)
+        assertEquals(true, again.streamEvents) // with ONVIF on, recorders can ask for movement and sound
         assertEquals("blueiris", again.streamUser) // no spaces, colons or quotes in the name
         assertEquals(" p:w ", again.streamPassword) // the password is kept exactly as typed
         assertEquals(StreamResolution.SD, again.streamResolution)
