@@ -16,9 +16,10 @@ object Permissions {
     @SuppressLint("InlinedApi")
     const val POST_NOTIFICATIONS = Manifest.permission.POST_NOTIFICATIONS
 
-    /** All runtime permissions to request on a device running [sdk]. */
-    fun wanted(sdk: Int): List<String> = buildList {
+    /** All runtime permissions to request on a device running [sdk]; the microphone only with wake on sound on. */
+    fun wanted(sdk: Int, soundWake: Boolean = false): List<String> = buildList {
         add(Manifest.permission.CAMERA) // wake on movement, Home Assistant camera entity
+        if (soundWake) add(Manifest.permission.RECORD_AUDIO) // wake on sound: loudness only
         if (sdk >= Build.VERSION_CODES.TIRAMISU) add(POST_NOTIFICATIONS)
     }
 

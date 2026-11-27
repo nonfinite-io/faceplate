@@ -1,0 +1,14 @@
+{
+  "domain": "homekiosk",
+  "name": "Home Kiosk",
+  "codeowners": ["@ryanpie86"],
+  "config_flow": true,
+  "dependencies": ["http"],
+  "documentation": "https://github.com/ryanpie86/fire-10-hd-kiosk#updates",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/ryanpie86/fire-10-hd-kiosk/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.3.0"
+}

@@ -64,7 +64,15 @@ import kotlin.math.roundToInt
 
 /** Every setting, on one scrolling page. Switches, sliders and choices apply at once; text fields when you leave them. */
 @Composable
-fun SettingsScreen(graph: Graph, cameraPermission: Boolean, onRequestCamera: () -> Unit, onClose: () -> Unit, onExit: () -> Unit) {
+fun SettingsScreen(
+    graph: Graph,
+    cameraPermission: Boolean,
+    onRequestCamera: () -> Unit,
+    microphonePermission: Boolean,
+    onRequestMicrophone: () -> Unit,
+    onClose: () -> Unit,
+    onExit: () -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by graph.settings.settings.collectAsStateWithLifecycle()
@@ -163,6 +171,29 @@ fun SettingsScreen(graph: Graph, cameraPermission: Boolean, onRequestCamera: () 
                     ) { v -> update { it.copy(motionDetection = v) } }
                     if (!cameraPermission) OutlinedButton(onClick = onRequestCamera) { Text("Allow camera") }
                     ChoiceRow("Sensitivity", Sensitivity.entries, settings.motionSensitivity, { it.label }) { v -> update { it.copy(motionSensitivity = v) } }
+                    SwitchRow(
+                        "Wake on sound",
+                        when {
+                            !settings.soundDetection -> "The microphone measures how loud the room is. Nothing is recorded, recognized or sent anywhere."
+                            !microphonePermission -> "Needs the microphone permission."
+                            ambient.micActive -> "Listening: the room is ${ambient.soundOverDb} dB above its usual background right now. Only the loudness is measured; nothing is recorded or sent."
+                            else -> "Waiting for the microphone (it may be in use by another app)."
+                        },
+                        settings.soundDetection,
+                    ) { v -> update { it.copy(soundDetection = v) } }
+                    if (settings.soundDetection && !microphonePermission) {
+                        OutlinedButton(onClick = onRequestMicrophone) { Text("Allow microphone") }
+                        Hint("If nothing happens, allow it in the tablet's Settings > Apps > Home Kiosk > Permissions.")
+                    }
+                    SliderRow(
+                        "Sound threshold",
+                        "${settings.soundThreshold} dB above the background",
+                        (settings.soundThreshold - KioskSettings.SOUND_THRESHOLD_MIN).toFloat() / (KioskSettings.SOUND_THRESHOLD_MAX - KioskSettings.SOUND_THRESHOLD_MIN),
+                        enabled = settings.soundDetection,
+                    ) { v ->
+                        update { it.copy(soundThreshold = KioskSettings.SOUND_THRESHOLD_MIN + (v * (KioskSettings.SOUND_THRESHOLD_MAX - KioskSettings.SOUND_THRESHOLD_MIN)).roundToInt()) }
+                    }
+                    Hint("Lower wakes on quieter sounds. A steady noise (fridge, dishwasher) becomes the background and stops waking the screen.")
                     SwitchRow(
                         "Wake when the lights change",
                         ambient.lux?.let { "Room light now: ${it.roundToInt()} lux" } ?: "No light reading yet.",
@@ -265,7 +296,7 @@ fun SettingsScreen(graph: Graph, cameraPermission: Boolean, onRequestCamera: () 
                     SwitchRow(
                         "Link to Home Assistant over MQTT",
                         "Home Assistant discovers the tablet as a device: switches for screen and screensaver, brightness and timers, the page shown, " +
-                            "Speak / Message / Play sound, battery, motion, a camera and a screenshot. Nothing to configure in Home Assistant.",
+                            "Speak / Message / Play sound, battery, motion, sound, a camera and a screenshot. Nothing to configure in Home Assistant.",
                         settings.mqttEnabled,
                     ) { v -> update { it.copy(mqttEnabled = v) } }
                     Hint(

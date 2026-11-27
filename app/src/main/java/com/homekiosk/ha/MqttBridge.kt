@@ -61,6 +61,7 @@ class MqttBridge(
     private var lastKey: ConnectionKey? = null
     private var lastState: String? = null
     private var lastMotionMs = 0L
+    private var lastSoundMs = 0L
     @Volatile private var wanted = false
 
     fun start() {
@@ -103,6 +104,14 @@ class MqttBridge(
                 if (t - lastMotionMs >= MOTION_THROTTLE_MS) {
                     lastMotionMs = t
                     topics?.let { publish(it.motion, Discovery.PAYLOAD_ON.toByteArray(), qos = 0, retained = false) }
+                }
+            }
+        }
+        jobs += scope.launch(Dispatchers.Default) {
+            device.sound.collect { t ->
+                if (t - lastSoundMs >= MOTION_THROTTLE_MS) {
+                    lastSoundMs = t
+                    topics?.let { publish(it.sound, Discovery.PAYLOAD_ON.toByteArray(), qos = 0, retained = false) }
                 }
             }
         }
@@ -304,6 +313,7 @@ class MqttBridge(
                 Discovery.SCREEN -> device.setScreen(command.on)
                 Discovery.SCREENSAVER -> device.setScreensaver(command.on)
                 Discovery.MOTION_DETECTION -> device.setMotionDetection(command.on)
+                Discovery.SOUND_DETECTION -> device.setSoundDetection(command.on)
                 Discovery.MAINTENANCE -> device.setMaintenance(command.on)
                 Discovery.KIOSK_MODE -> device.setKioskMode(command.on)
             }
@@ -315,6 +325,7 @@ class MqttBridge(
                     Discovery.SCREENSAVER_TIMER -> device.setScreensaverTimer(v)
                     Discovery.SCREEN_OFF_TIMER -> device.setScreenOffTimer(v)
                     Discovery.VOLUME -> device.setVolume(v)
+                    Discovery.SOUND_THRESHOLD -> device.setSoundThreshold(v)
                 }
             }
             is Command.Text -> when (command.key) {

@@ -17,12 +17,15 @@ class SettingsStoreTest {
         val store = SettingsStore(context)
         val id = store.settings.value.deviceId
         assertTrue(id.matches(Regex("[0-9a-f]{8}")))
-        store.update { it.copy(startUrl = " http://ha:8123/ ", screenOffAfterSec = 300, kioskMode = true, screenOffMode = ScreenOffMode.DISPLAY_OFF) }
+        assertEquals(false, store.settings.value.soundDetection) // the microphone stays off until someone switches it on
+        store.update { it.copy(startUrl = " http://ha:8123/ ", screenOffAfterSec = 300, kioskMode = true, screenOffMode = ScreenOffMode.DISPLAY_OFF, soundDetection = true, soundThreshold = 20) }
         val again = SettingsStore(context).settings.value
         assertEquals("http://ha:8123/", again.startUrl)
         assertEquals(300, again.screenOffAfterSec)
         assertEquals(true, again.kioskMode)
         assertEquals(ScreenOffMode.DISPLAY_OFF, again.screenOffMode)
+        assertEquals(true, again.soundDetection)
+        assertEquals(20, again.soundThreshold)
         assertEquals(id, again.deviceId)
     }
 
@@ -35,6 +38,8 @@ class SettingsStoreTest {
         assertEquals(1883, s.mqttPort)
         assertEquals("1234", s.settingsPin)
         assertEquals("officetab", s.deviceId)
+        assertEquals(40, KioskSettings(soundThreshold = 500).normalized().soundThreshold)
+        assertEquals(3, KioskSettings(soundThreshold = 0).normalized().soundThreshold)
     }
 
     @Test

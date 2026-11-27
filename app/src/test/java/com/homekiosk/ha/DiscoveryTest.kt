@@ -63,6 +63,16 @@ class DiscoveryTest {
         assertEquals("PRESS", cmps[Discovery.RELOAD]!!.jsonObject["payload_press"]!!.jsonPrimitive.content)
         assertEquals(t.motion, cmps[Discovery.MOTION]!!.jsonObject["state_topic"]!!.jsonPrimitive.content)
         assertEquals("motion", cmps[Discovery.MOTION]!!.jsonObject["device_class"]!!.jsonPrimitive.content)
+        // Sound: a binary sensor on its own topic, plus the switch and the threshold that configure it.
+        val sound = cmps[Discovery.SOUND]!!.jsonObject
+        assertEquals("binary_sensor", sound["p"]!!.jsonPrimitive.content)
+        assertEquals("homekiosk/ab12cd34/sound", sound["state_topic"]!!.jsonPrimitive.content)
+        assertEquals("sound", sound["device_class"]!!.jsonPrimitive.content)
+        assertTrue(sound.containsKey("off_delay"))
+        val threshold = cmps[Discovery.SOUND_THRESHOLD]!!.jsonObject
+        assertEquals(3, threshold["min"]!!.jsonPrimitive.content.toInt())
+        assertEquals(40, threshold["max"]!!.jsonPrimitive.content.toInt())
+        assertEquals("dB", threshold["unit_of_measurement"]!!.jsonPrimitive.content)
         assertEquals(t.camera, cmps[Discovery.CAMERA]!!.jsonObject["topic"]!!.jsonPrimitive.content)
         assertEquals("image/jpeg", cmps["screenshot_image"]!!.jsonObject["content_type"]!!.jsonPrimitive.content)
         assertEquals("%", cmps[Discovery.BATTERY]!!.jsonObject["unit_of_measurement"]!!.jsonPrimitive.content)
@@ -80,7 +90,7 @@ class DiscoveryTest {
     }
 
     private fun snapshot() = KioskSnapshot(
-        screenOn = true, screensaver = false, motionDetection = true, maintenance = false, kioskMode = true,
+        screenOn = true, screensaver = false, motionDetection = true, soundDetection = true, soundThresholdDb = 15, maintenance = false, kioskMode = true,
         brightnessPct = 80, screensaverBrightnessPct = 5, screensaverTimerSec = 60, screenOffTimerSec = 600, volumePct = 40,
         url = "http://ha:8123/lovelace-wall/0", batteryPct = 100, batteryTempC = 24.3, plugged = true, illuminance = 123.46,
         ip = "192.168.1.50", wakeReason = "touch", appVersion = "1.2.3",
@@ -92,6 +102,8 @@ class DiscoveryTest {
         assertEquals("ON", s[Discovery.SCREEN]!!.jsonPrimitive.content)
         assertEquals("OFF", s[Discovery.SCREENSAVER]!!.jsonPrimitive.content)
         assertEquals("ON", s[Discovery.KIOSK_MODE]!!.jsonPrimitive.content)
+        assertEquals("ON", s[Discovery.SOUND_DETECTION]!!.jsonPrimitive.content)
+        assertEquals(15, s[Discovery.SOUND_THRESHOLD]!!.jsonPrimitive.content.toInt())
         assertEquals(80, s[Discovery.BRIGHTNESS]!!.jsonPrimitive.content.toInt())
         assertEquals(600, s[Discovery.SCREEN_OFF_TIMER]!!.jsonPrimitive.content.toInt())
         assertEquals("http://ha:8123/lovelace-wall/0", s[Discovery.URL]!!.jsonPrimitive.content)
@@ -121,6 +133,8 @@ class DiscoveryTest {
         assertEquals(Command.Text("speak", "Door is open"), Discovery.parseCommand("speak", "Door is open"))
         assertEquals(Command.Text("url", "http://x/y"), Discovery.parseCommand("url", "http://x/y"))
         assertEquals(Command.Press("reload"), Discovery.parseCommand("reload", "PRESS"))
+        assertEquals(Command.Switch("sound_detection", true), Discovery.parseCommand("sound_detection", "ON"))
+        assertEquals(Command.Number("sound_threshold", 18.0), Discovery.parseCommand("sound_threshold", "18"))
         assertEquals(Command.Unknown("screen", "maybe"), Discovery.parseCommand("screen", "maybe"))
         assertEquals(Command.Unknown("brightness", "bright"), Discovery.parseCommand("brightness", "bright"))
         assertEquals(Command.Unknown("fly", "1"), Discovery.parseCommand("fly", "1"))

@@ -1,5 +1,6 @@
 package com.homekiosk.ha
 
+import com.homekiosk.data.KioskSettings
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -14,6 +15,9 @@ data class KioskSnapshot(
     val screenOn: Boolean,
     val screensaver: Boolean,
     val motionDetection: Boolean,
+    val soundDetection: Boolean,
+    /** How many dB above the room's background a sound has to be to wake the screen. */
+    val soundThresholdDb: Int,
     val maintenance: Boolean,
     val kioskMode: Boolean,
     val brightnessPct: Int,
@@ -50,6 +54,9 @@ object Discovery {
     const val SCREEN = "screen"
     const val SCREENSAVER = "screensaver"
     const val MOTION_DETECTION = "motion_detection"
+    const val SOUND_DETECTION = "sound_detection"
+    const val SOUND_THRESHOLD = "sound_threshold"
+    const val SOUND = "sound"
     const val MAINTENANCE = "maintenance"
     const val KIOSK_MODE = "kiosk_mode"
     const val BRIGHTNESS = "brightness"
@@ -78,8 +85,8 @@ object Discovery {
     const val UPDATE = "update"
     const val CHECK_UPDATE = "check_update"
 
-    val SWITCHES = listOf(SCREEN, SCREENSAVER, MOTION_DETECTION, MAINTENANCE, KIOSK_MODE)
-    val NUMBERS = listOf(BRIGHTNESS, SCREENSAVER_BRIGHTNESS, SCREENSAVER_TIMER, SCREEN_OFF_TIMER, VOLUME)
+    val SWITCHES = listOf(SCREEN, SCREENSAVER, MOTION_DETECTION, SOUND_DETECTION, MAINTENANCE, KIOSK_MODE)
+    val NUMBERS = listOf(BRIGHTNESS, SCREENSAVER_BRIGHTNESS, SCREENSAVER_TIMER, SCREEN_OFF_TIMER, VOLUME, SOUND_THRESHOLD)
     val TEXTS = listOf(URL, SPEAK, MESSAGE, PLAY_SOUND)
     val BUTTONS = listOf(RELOAD, START_PAGE, RESTART, REBOOT, SCREENSHOT, CLEAR_CACHE, CHECK_UPDATE)
 
@@ -157,6 +164,7 @@ object Discovery {
             component(SCREEN, "switch", "Screen") { state(SCREEN); command(SCREEN); icon("mdi:tablet") }
             component(SCREENSAVER, "switch", "Screensaver") { state(SCREENSAVER); command(SCREENSAVER); icon("mdi:weather-night") }
             component(MOTION_DETECTION, "switch", "Wake on movement") { state(MOTION_DETECTION); command(MOTION_DETECTION); icon("mdi:motion-sensor"); config() }
+            component(SOUND_DETECTION, "switch", "Wake on sound") { state(SOUND_DETECTION); command(SOUND_DETECTION); icon("mdi:microphone"); config() }
             component(MAINTENANCE, "switch", "Maintenance mode") { state(MAINTENANCE); command(MAINTENANCE); icon("mdi:gesture-tap-hold"); config() }
             component(KIOSK_MODE, "switch", "Kiosk mode") { state(KIOSK_MODE); command(KIOSK_MODE); icon("mdi:lock"); config() }
 
@@ -170,6 +178,10 @@ object Discovery {
             component(SCREENSAVER_TIMER, "number", "Screensaver timer") { state(SCREENSAVER_TIMER); command(SCREENSAVER_TIMER); number(0, 86_400, "s", "box"); icon("mdi:timer-outline"); config() }
             component(SCREEN_OFF_TIMER, "number", "Screen off timer") { state(SCREEN_OFF_TIMER); command(SCREEN_OFF_TIMER); number(0, 86_400, "s", "box"); icon("mdi:timer-off-outline"); config() }
             component(VOLUME, "number", "Volume") { state(VOLUME); command(VOLUME); number(0, 100, "%", "slider"); icon("mdi:volume-high") }
+            component(SOUND_THRESHOLD, "number", "Sound wake threshold") {
+                state(SOUND_THRESHOLD); command(SOUND_THRESHOLD)
+                number(KioskSettings.SOUND_THRESHOLD_MIN, KioskSettings.SOUND_THRESHOLD_MAX, "dB", "slider"); icon("mdi:volume-vibrate"); config()
+            }
 
             // Text: the page shown (state) and the page to show (command)
             component(URL, "text", "Page") { state(URL); command(URL); this["max"] = JsonPrimitive(TEXT_MAX); icon("mdi:web") }
@@ -218,6 +230,12 @@ object Discovery {
                 this["device_class"] = JsonPrimitive("motion")
                 this["off_delay"] = JsonPrimitive(MOTION_OFF_DELAY_SEC)
             }
+            // Only the fact that there was a sound: the tablet measures loudness and never sends audio.
+            component(SOUND, "binary_sensor", "Sound") {
+                this["state_topic"] = JsonPrimitive(t.sound)
+                this["device_class"] = JsonPrimitive("sound")
+                this["off_delay"] = JsonPrimitive(MOTION_OFF_DELAY_SEC)
+            }
 
             // Pictures
             component(CAMERA, "camera", "Camera") { this["topic"] = JsonPrimitive(t.camera); icon("mdi:camera-front") }
@@ -232,6 +250,8 @@ object Discovery {
         put(SCREEN, onOff(s.screenOn))
         put(SCREENSAVER, onOff(s.screensaver))
         put(MOTION_DETECTION, onOff(s.motionDetection))
+        put(SOUND_DETECTION, onOff(s.soundDetection))
+        put(SOUND_THRESHOLD, s.soundThresholdDb)
         put(MAINTENANCE, onOff(s.maintenance))
         put(KIOSK_MODE, onOff(s.kioskMode))
         put(BRIGHTNESS, s.brightnessPct)

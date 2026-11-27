@@ -181,6 +181,9 @@ class Sounds(private val context: Context) {
         _playingUrl.value = null
     }
 
+    /** Something is coming out of the speaker on the media stream: speech, a chime, a camera stream in the page. */
+    val isAudible: Boolean get() = runCatching { audio?.isMusicActive == true }.getOrDefault(false)
+
     /** Sets [stream] (default music) to [percent] of its maximum. */
     fun setVolume(percent: Int, stream: Int? = null) {
         val am = audio ?: return

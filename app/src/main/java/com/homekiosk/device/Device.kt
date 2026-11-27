@@ -1,5 +1,6 @@
 package com.homekiosk.device
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.os.Handler
@@ -15,6 +16,7 @@ import com.homekiosk.ha.KioskSnapshot
 import com.homekiosk.kiosk.Kiosk
 import com.homekiosk.screen.ScreenController
 import com.homekiosk.screen.ScreenPhase
+import com.homekiosk.system.Permissions
 import com.homekiosk.ui.MainActivity
 import com.homekiosk.update.Updater
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -62,7 +65,19 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
     private val _motion = MutableSharedFlow<Long>(extraBufferCapacity = 8)
     /** Emits (elapsed-realtime ms) whenever the front camera sees movement, whether or not it wakes the screen. */
     val motion: SharedFlow<Long> = _motion.asSharedFlow()
-    val ambient: AmbientController = AmbientController(context, settings.settings, onWake = { reason -> screen.wake(reason) }, onMotion = { _motion.tryEmit(it) })
+    private val _sound = MutableSharedFlow<Long>(extraBufferCapacity = 8)
+    /** Emits (elapsed-realtime ms) whenever the microphone hears a sound that stands out from the room's background. */
+    val sound: SharedFlow<Long> = _sound.asSharedFlow()
+    val ambient: AmbientController = AmbientController(
+        context, settings.settings,
+        onWake = { reason -> screen.wake(reason) },
+        onMotion = { _motion.tryEmit(it) },
+        onSound = { _sound.tryEmit(it) },
+        ownSound = { sounds.isAudible },
+    )
+    private val _microphonePermission = MutableStateFlow(Permissions.granted(context, Manifest.permission.RECORD_AUDIO))
+    /** The microphone permission as last seen; the activity calls [refreshPermissions] when it may have changed. */
+    val microphonePermission: StateFlow<Boolean> = _microphonePermission.asStateFlow()
     val screen: ScreenController = ScreenController(context, scope, settings.settings, kiosk, ambient)
 
     private val _currentUrl = MutableStateFlow("")
@@ -91,7 +106,19 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
         scope.launch {
             settings.settings.map { it.tabletTtsEngine }.distinctUntilChanged().collect { sounds.selectEngine(it) }
         }
+        // The microphone listens exactly while wake on sound is on (and permitted): also with the display off, which
+        // is when a sound is the only thing left that can wake it without a touch.
+        scope.launch {
+            combine(settings.settings.map { it.soundDetection }, _microphonePermission) { on, allowed -> on && allowed }
+                .distinctUntilChanged()
+                .collect { on -> if (on) ambient.microphone.start() else ambient.microphone.stop() }
+        }
         updater.start()
+    }
+
+    /** A runtime permission may have been granted or taken away. */
+    fun refreshPermissions() {
+        _microphonePermission.value = Permissions.granted(context, Manifest.permission.RECORD_AUDIO)
     }
 
     fun attach(h: KioskHost) {
@@ -126,6 +153,8 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
             screenOn = sc.screenOn,
             screensaver = sc.phase == ScreenPhase.SCREENSAVER,
             motionDetection = s.motionDetection,
+            soundDetection = s.soundDetection,
+            soundThresholdDb = s.soundThreshold,
             maintenance = _maintenanceMode.value,
             kioskMode = s.kioskMode,
             brightnessPct = s.screenBrightness,
@@ -149,6 +178,8 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
     fun setScreen(on: Boolean) = if (on) screen.wake("Home Assistant") else screen.screenOff()
     fun setScreensaver(on: Boolean) = if (on) screen.startScreensaver() else screen.stopScreensaver()
     fun setMotionDetection(on: Boolean) = settings.update { it.copy(motionDetection = on) }
+    fun setSoundDetection(on: Boolean) = settings.update { it.copy(soundDetection = on) }
+    fun setSoundThreshold(db: Int) = settings.update { it.copy(soundThreshold = db) }
     fun setMaintenance(on: Boolean) { _maintenanceMode.value = on; touch() }
     fun setKioskMode(on: Boolean) = settings.update { it.copy(kioskMode = on) }
     fun setBrightness(percent: Int) = settings.update { it.copy(screenBrightness = percent) }

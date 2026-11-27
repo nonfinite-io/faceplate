@@ -1,10 +1,12 @@
 # Fire 10 HD Kiosk (Home Kiosk)
 
 A native Android kiosk app for the Fire HD 10 that shows one Home Assistant dashboard, full screen, all day, and does
-the handful of things a wall tablet needs: stays awake, dims and switches off on a timer, wakes when someone walks up,
+the handful of things a wall tablet needs: stays awake, dims and switches off on a timer, wakes when someone walks up
+or makes a sound,
 speaks what Home Assistant tells it to (with a Google voice, while the tablet itself stays offline), and shows up in
 Home Assistant as a device with switches, numbers, sensors, a camera and notify entities. No third-party kiosk browser,
-no custom component: it uses Home Assistant's own MQTT discovery and its REST API. Built for an older, LAN-only Fire HD 10 that
+and no custom component needed: it uses Home Assistant's own MQTT discovery and its REST API (a small optional
+integration, installed through HACS, only fetches app updates). Built for an older, LAN-only Fire HD 10 that
 never sees an Amazon update: Fire OS 7 (Android 9) is the floor, and the tablet only ever talks to Home Assistant and
 the broker.
 
@@ -18,7 +20,7 @@ the broker.
 │  notify.<tablet>_speak ────┼──┐                    │ └───────────────────────────────┘ │
 │  camera / image / sensors  │  │ POST /api/tts_get_url   screen: awake → screensaver →   │
 │ TTS engines (Google…) ◄────┼──┘ GET /api/tts_proxy/… │   off; wake on touch, movement, │
-└────────────────────────────┘                       │   lights, Home Assistant         │
+└────────────────────────────┘                       │   sound, lights, Home Assistant  │
                                                      └───────────────────────────────────┘
 ```
 
@@ -28,9 +30,9 @@ the broker.
 |---|---|
 | **Dashboard** | One start page (your dashboard) in a full-screen WebView: JavaScript, local storage (the Home Assistant login survives reboots), camera streams autoplay, no zoom, no browser chrome. Pull down from the top of the page to reload it. If the page can't load (Home Assistant restarting, Wi-Fi down) it says so and retries every 5 s to 60 s. A crashed renderer restarts the app. |
 | **Screen** | Brightness, optional auto brightness from the light sensor (or the front camera on tablets without one), a screensaver (black, optional clock, own brightness) after an idle time, screen off after an idle time. "Off" is either the display really off (device admin; the power button or Home Assistant wakes it) or a dark screen that keeps the camera watching so walking up wakes it. |
-| **Wake** | Touch; movement in front of the tablet (front camera, 4 fps, a 32×24 brightness grid, frames never stored or sent); the room lights changing; or Home Assistant. |
+| **Wake** | Touch; movement in front of the tablet (front camera, 4 fps, a 32×24 brightness grid, frames never stored or sent); a sound in the room (optional: the microphone measures loudness only, nothing is recorded, recognized or sent, see [Wake on sound](#wake-on-sound)); the room lights changing; or Home Assistant. |
 | **Speech** | `notify.send_message` to the tablet's *Speak* entity, and it speaks the line. By default a Home Assistant TTS engine (Google Translate, Google Cloud, Home Assistant Cloud, Piper…) renders the audio and the tablet fetches and plays it over the LAN: Google's voice, tablet offline. Alternatively the tablet's own engine speaks: Google Text-to-speech when installed (voice, speed and pitch in the app), else the system engine; it is also the fallback when Home Assistant can't render a line. |
-| **Home Assistant device** | Over MQTT discovery (you already run Mosquitto): *Screen*, *Screensaver*, *Wake on movement*, *Maintenance mode* (touch off), *Kiosk mode* switches; *Brightness*, *Screensaver brightness*, *Screensaver timer*, *Screen off timer*, *Volume* numbers; *Page* (text: shows the current page, set it to navigate); *Speak*, *Message* (a card on the screen), *Play sound* (a URL) notify entities; *Reload page*, *Start page*, *Restart app*, *Take screenshot*, *Clear site data*, *Check for update*, *Reboot tablet* (device owner) buttons; an *App* update entity (installed and newest version, *Install*); *Battery*, *Battery temperature*, *Room light*, *IP address*, *Last wake* sensors; *Plugged in* and *Motion* binary sensors; a *Camera* (front camera, one frame every 15 s while wake on movement is on) and a *Screenshot* image. Online/offline follows the tablet. |
+| **Home Assistant device** | Over MQTT discovery (you already run Mosquitto): *Screen*, *Screensaver*, *Wake on movement*, *Wake on sound*, *Maintenance mode* (touch off), *Kiosk mode* switches; *Brightness*, *Screensaver brightness*, *Screensaver timer*, *Screen off timer*, *Volume*, *Sound wake threshold* numbers; *Page* (text: shows the current page, set it to navigate); *Speak*, *Message* (a card on the screen), *Play sound* (a URL) notify entities; *Reload page*, *Start page*, *Restart app*, *Take screenshot*, *Clear site data*, *Check for update*, *Reboot tablet* (device owner) buttons; an *App* update entity (installed and newest version, *Install*); *Battery*, *Battery temperature*, *Room light*, *IP address*, *Last wake* sensors; *Plugged in*, *Motion* and *Sound* binary sensors; a *Camera* (front camera, one frame every 15 s while wake on movement is on) and a *Screenshot* image. Online/offline follows the tablet. |
 | **Kiosk** | Optional: register as the home screen (starts at boot, Home returns to it, Back is off). With device owner (one adb command on a tablet without accounts) the full lock: no status bar, home or recents, no lock screen, screen stays on while charging. |
 | **Updates** | New versions install from Home Assistant, no cable: the APK sits in Home Assistant's `www` folder, the tablet shows up there as an update entity, *Install* does the rest (see [Updates](#updates)). |
 | **Settings** | One page, opened with five quick taps in the top-left corner (optionally behind a PIN). Everything above and nothing else. |
@@ -107,6 +109,27 @@ data:
 The *Volume* number sets how loud. *Message* shows a card on the screen instead; *Play sound* plays an audio URL (a
 chime).
 
+## Wake on sound
+
+Off by default. Switch it on in Settings → Wake (or with the *Wake on sound* switch in Home Assistant) and allow the
+**Microphone** when the tablet asks; the question appears on the tablet the first time, also when the switch was
+turned on from Home Assistant.
+
+- **What the microphone is used for**: ten times a second the last tenth of a second of audio is reduced to one
+  number, its loudness, and then overwritten. Nothing is recorded or stored, there is no speech recognition, and no
+  audio leaves the tablet. Home Assistant only gets the *Sound* binary sensor: on for 15 s after a sound, nothing more.
+- **Threshold**: how many dB a sound has to stand out from the room's usual background (3 to 40, default 12; lower
+  wakes on quieter sounds). The tablet learns the background by itself: a fridge or a running dishwasher becomes the
+  background within a minute and stops waking the screen, a voice, a door or a clap still does. Settings shows how
+  far the room is above its background right now, which makes picking a value easy. The same value is the *Sound
+  wake threshold* number in Home Assistant.
+- What the tablet plays itself (speech, chimes, a camera stream in the page) is not counted as a sound.
+- It listens whenever the switch is on, also with the display off, where the camera can't help. To keep the screen
+  dark at night, turn the *Wake on sound* switch off from an automation along with the screen.
+- Cost: the lowest sample rate the microphone offers (8 kHz where available), one background-priority thread and a
+  sum of squares per window. On Android 11 and later the system only lets the microphone be heard while the app is
+  on screen.
+
 ## From Home Assistant
 
 - Switch the tablet to a camera view when the doorbell rings, and back to the dashboard later: `text.set_value` on
@@ -115,11 +138,12 @@ chime).
 - Screen on when someone is home, off at night: the *Screen* switch; *Screen off timer* 0 disables the timer.
 - Dim the dashboard in the evening: the *Brightness* number.
 - *Motion* turns on for 15 s whenever the front camera sees movement, whether or not it wakes the screen; *Room light*
-  is the lux reading the auto brightness uses.
+  is the lux reading the auto brightness uses. *Sound* turns on for 15 s whenever the microphone hears a sound
+  (while *Wake on sound* is on).
 - *Take screenshot* refreshes the *Screenshot* image (JPEG, under Mosquitto's 2 MB default packet limit).
 
 The discovery payload and the entities it creates were checked against a live Home Assistant 2026.11 (Mosquitto
-add-on): all 28 entities appear with their states, and `notify.send_message`, `text.set_value`, `number.set_value`,
+add-on): the 28 entities of the first version appear with their states, and `notify.send_message`, `text.set_value`, `number.set_value`,
 the switches and the buttons publish to the tablet's command topics.
 
 ## Updates
@@ -127,7 +151,7 @@ the switches and the buttons publish to the tablet's command topics.
 The tablet updates itself from Home Assistant, so after the first install it never needs adb or a cable again.
 
 ```
- GitHub release ──(homekiosk_fetch.py)──► Home Assistant  config/www/homekiosk/
+ GitHub release ──(Home Kiosk integration)─► Home Assistant  config/www/homekiosk/
  homekiosk-1.2.3.apk                        homekiosk-1.2.3.apk + latest.json
                                                    │  http://<ha>:8123/local/homekiosk/latest.json
                                                    ▼
@@ -152,14 +176,60 @@ The tablet updates itself from Home Assistant, so after the first install it nev
 
 ### Getting a release into Home Assistant
 
-`scripts/homekiosk_fetch.py` (Python standard library only) downloads the newest release's APK into
-`www/homekiosk/` and writes `latest.json` beside it. Because the repository is private it needs a GitHub token: a
-fine-grained personal access token limited to this repository with *Contents: Read-only*.
+Something has to put each release's APK into `www/homekiosk/` and write `latest.json` beside it. The **Home Kiosk
+integration** in this repository does that by itself; `scripts/homekiosk_fetch.py` does the same by hand.
 
-**From Home Assistant itself** (the tablet stays offline; Home Assistant fetches):
+#### With HACS (recommended)
+
+1. In HACS: ⋮ → *Custom repositories*, add `https://github.com/ryanpie86/fire-10-hd-kiosk` with type
+   *Integration*, then download **Home Kiosk** and restart Home Assistant.
+2. Settings → Devices & services → *Add integration* → **Home Kiosk**. The repository is filled in; leave the token
+   empty for a public repository and pick how often to look (every 6 hours by default).
+
+That is all: no script, no `shell_command`, no `secrets.yaml`. Home Assistant asks GitHub for the newest release,
+downloads `homekiosk-X.Y.Z.apk` into `www/homekiosk/` (checking its size and GitHub's SHA-256), writes
+`latest.json`, removes the older APK and presses every tablet's *Check for update* button, so the new version shows
+up on the tablets' **App** update entities straight away. The tablets stay offline; only Home Assistant talks to
+GitHub. If `www` did not exist yet, the integration creates it and serves `/local/` without another restart.
+
+The integration adds a **Home Kiosk updates** service with two entities:
+
+- *Check for new release* (button): look now instead of at the next interval, e.g. right after publishing a release.
+- *Downloaded version* (sensor): the version waiting in `www/homekiosk/` for the tablets.
+
+*Configure* on the integration changes the repository, token or interval later.
+
+**What HACS needs from the repository**
+
+- The repository must be **public**. HACS cannot download from a private repository, and without a token neither
+  can the integration.
+- HACS installs the integration from the **newest release tag**, so `custom_components/homekiosk/` and `hacs.json`
+  have to be in that tag. The first release tagged after the integration was added is the first one HACS can
+  install.
+- `hacs.json` and `custom_components/homekiosk/manifest.json` (with `version`, `documentation`, `issue_tracker` and
+  `codeowners`) are in place; CI checks them with Home Assistant's hassfest on every change. Raise `version` in
+  `manifest.json` when the integration itself changes.
+
+**While the repository is private** the integration still works without HACS: copy `custom_components/homekiosk/`
+into Home Assistant's `/config/custom_components/`, restart, add the integration and give it a GitHub token (a
+fine-grained personal access token limited to this repository with *Contents: Read-only*). Once the repository is
+public, clear the token under *Configure* and let HACS take over the folder.
+
+**Coming from the script**: add the integration, then remove the `shell_command.homekiosk_fetch` line, the
+`homekiosk_github_token` line in `secrets.yaml`, `/config/homekiosk_fetch.py` and any script or automation that
+called it. The files already in `www/homekiosk/` are picked up as they are, and the tablets need no change.
+
+#### With the script
+
+`scripts/homekiosk_fetch.py` (Python standard library only) downloads the newest release's APK into
+`www/homekiosk/` and writes `latest.json` beside it. It keeps working next to the integration and is the way to
+publish an APK you built yourself. For a private repository it needs a GitHub token: a fine-grained personal access
+token limited to this repository with *Contents: Read-only*.
+
+**From Home Assistant itself**:
 
 1. Copy `scripts/homekiosk_fetch.py` to Home Assistant's config folder (`/config/homekiosk_fetch.py`).
-2. Add the token to `secrets.yaml`: `homekiosk_github_token: github_pat_…`
+2. For a private repository, add the token to `secrets.yaml`: `homekiosk_github_token: github_pat_…`
 3. Add to `configuration.yaml` and restart Home Assistant:
    ```yaml
    shell_command:
@@ -250,13 +320,17 @@ text.hallway_tablet_page` and `data.value: <url>`.
   *Display off*, a short wake lock to turn the display back on.
 - `ambient/`: `PresenceDetector` (movement from a coarse luminance grid, global brightness changes cancelled out),
   `LightChangeDetector`, `LuxFlickerFilter`, `SteadyLux`, `CameraWatcher` (CameraX analysis at 320×240, 4 fps; keeps
-  the last frame for the camera entity).
+  the last frame for the camera entity), `SoundDetector` (pure, tested: a sound is a loudness that stands out from a
+  learned background) and `SoundWatcher` (`AudioRecord`, one loudness value per 100 ms, the audio itself discarded).
 - `ha/Discovery` (pure, tested) builds the MQTT device-discovery payload, the retained state JSON every entity reads
   with `value_json.<key>`, and parses the commands; `ha/Topics` names the topics (`homekiosk/<device id>/…`);
   `ha/MqttBridge` (Eclipse Paho) connects with a last will, re-sends discovery when Home Assistant announces itself
   on `homeassistant/status`, publishes state (debounced, retained), motion events, camera frames, and runs commands.
   `ha/HaClient` (OkHttp) is the REST/WebSocket side: `tts_get_url`, `tts/engine/list`, `/api/config`;
   `ha/HaJson` (pure, tested) is its JSON.
+- `custom_components/homekiosk` is the Home Assistant side of updates: `release.py` reads GitHub's newest release
+  and writes `www/homekiosk/`, `coordinator.py` runs it on the interval, `config_flow.py` is the setup form. Its
+  tests (`tests/`, `pytest`) run it inside a real Home Assistant against a fake GitHub.
 - `update/Updates` (pure, tested) reads `latest.json` and compares versions; `update/Updater` checks, downloads
   and installs through Android's `PackageInstaller` (a session install: silent for a device owner, a system prompt
   otherwise); `InstallResultReceiver` gets the outcome. After the install `kiosk/BootReceiver`
@@ -280,7 +354,8 @@ Android Studio opens the repository as a project, or:
 ./gradlew testDebugUnitTest lintDebug assembleDebug     # tests, lint (warnings are errors), app/build/outputs/apk/debug/
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same on every change and keeps the debug APK as an artifact.
+CI (`.github/workflows/ci.yml`) runs the same on every change and keeps the debug APK as an artifact. It also tests
+the Home Assistant integration (`pip install -r tests/requirements.txt && pytest`) and validates it with hassfest.
 
 ### Releases
 
