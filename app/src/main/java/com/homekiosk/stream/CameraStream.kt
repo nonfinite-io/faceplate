@@ -4,10 +4,12 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.PowerManager
 import android.util.Log
+import com.homekiosk.BuildConfig
 import com.homekiosk.ambient.AmbientController
 import com.homekiosk.data.KioskSettings
 import com.homekiosk.system.Permissions
@@ -55,12 +57,17 @@ data class StreamConfig(
     val backCamera: Boolean,
     val audio: Boolean,
     val httpPort: Int,
+    /** Answer recorders that look for cameras the ONVIF way. */
+    val onvif: Boolean,
+    val deviceId: String,
+    val deviceName: String,
 ) {
     companion object {
         fun of(s: KioskSettings) = StreamConfig(
             port = s.streamPort, path = s.streamPath, user = s.streamUser, password = s.streamPassword,
             width = s.streamResolution.width, height = s.streamResolution.height, fps = s.streamFps, bitrateKbps = s.streamBitrateKbps,
             backCamera = s.streamLens == com.homekiosk.data.StreamLens.BACK, audio = s.streamAudio, httpPort = s.streamHttpPort,
+            onvif = s.streamOnvif && s.streamHttpPort != 0, deviceId = s.deviceId, deviceName = s.effectiveDeviceName,
         )
     }
 }
@@ -72,6 +79,7 @@ object StreamAddresses {
     fun rtsp(ip: String, port: Int, path: String) = "rtsp://${host(ip)}:$port/${path.trim('/')}"
     fun snapshot(ip: String, httpPort: Int) = "http://${host(ip)}:$httpPort/snapshot.jpg"
     fun mjpeg(ip: String, httpPort: Int) = "http://${host(ip)}:$httpPort/mjpeg"
+    fun onvif(ip: String, httpPort: Int) = "http://${host(ip)}:$httpPort${OnvifService.DEVICE_PATH}"
 }
 
 /**
@@ -97,6 +105,8 @@ class CameraStream(private val context: Context, private val settings: StateFlow
     private var idleState = StreamState.OFF
     private var rtsp: RtspServer? = null
     private var http: CameraHttpServer? = null
+    private var discovery: OnvifDiscovery? = null
+    private var multicastLock: WifiManager.MulticastLock? = null
     private var encoder: VideoEncoder? = null
     private var demand = false
     private var cameraError: String? = null
@@ -166,10 +176,13 @@ class CameraStream(private val context: Context, private val settings: StateFlow
             serverError = if (e is BindException) "Port ${c.port} is already in use on the tablet" else "The stream can't open port ${c.port}: ${e.message}"
         }
         if (c.httpPort != 0 && serverError == null) {
-            val web = CameraHttpServer(c.httpPort, auth, throttle, ::picture, log = { Log.i(TAG, it) })
+            val info = if (c.onvif) onvifInfo(c) else null
+            val onvif = info?.let { i -> OnvifService(c.user, c.password, throttle, { i }, log = { Log.i(TAG, it) }) }
+            val web = CameraHttpServer(c.httpPort, auth, throttle, ::picture, log = { Log.i(TAG, it) }, extra = onvif?.let { o -> o::handle })
             try {
                 web.start()
                 http = web
+                if (info != null) startDiscovery(info)
             } catch (e: Exception) {
                 // The stream itself works without it; the settings page says the pictures don't.
                 Log.w(TAG, "no HTTP on port ${c.httpPort}: ${e.message}")
@@ -192,6 +205,7 @@ class CameraStream(private val context: Context, private val settings: StateFlow
         rtsp = null
         http?.stop()
         http = null
+        stopDiscovery()
         releaseEncoder()
         audioOn = false
         audio.setEncoding(false)
@@ -220,6 +234,39 @@ class CameraStream(private val context: Context, private val settings: StateFlow
             }
             publish()
         }
+    }
+
+    private fun onvifInfo(c: StreamConfig): OnvifInfo {
+        val size = camera.videoSize(c.backCamera, c.width, c.height)
+        return OnvifInfo(
+            uuid = OnvifInfo.uuidFor(c.deviceId), name = c.deviceName, manufacturer = Build.MANUFACTURER.orEmpty(), model = Build.MODEL.orEmpty(),
+            firmware = BuildConfig.VERSION_NAME, serial = c.deviceId, rtspPort = c.port, rtspPath = c.path, httpPort = c.httpPort,
+            width = size?.width ?: c.width, height = size?.height ?: c.height, fps = c.fps, bitrateKbps = c.bitrateKbps,
+            audio = c.audio && Permissions.granted(context, Manifest.permission.RECORD_AUDIO),
+        )
+    }
+
+    /** Listens for recorders searching the network. Wi-Fi drops such packets for apps unless the multicast lock is held. */
+    private fun startDiscovery(info: OnvifInfo) {
+        try {
+            val wifi = context.applicationContext.getSystemService(WifiManager::class.java)
+            multicastLock = wifi?.createMulticastLock("homekiosk:onvif")?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+            discovery = OnvifDiscovery({ info }, log = { Log.i(TAG, it) }).also { it.start() }
+        } catch (e: Exception) {
+            // Recorders can still be given the address by hand.
+            Log.w(TAG, "no ONVIF discovery: ${e.message}")
+            stopDiscovery()
+        }
+    }
+
+    private fun stopDiscovery() {
+        discovery?.stop()
+        discovery = null
+        runCatching { multicastLock?.let { if (it.isHeld) it.release() } }
+        multicastLock = null
     }
 
     // ---- MediaSource: called from the RTSP server's threads -----------------------------------------------------------

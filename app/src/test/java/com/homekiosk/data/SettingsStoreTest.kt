@@ -56,6 +56,7 @@ class SettingsStoreTest {
         assertEquals(false, fresh.microphoneNeeded)
         assertEquals(8554, fresh.streamPort)
         assertEquals("live", fresh.streamPath)
+        assertEquals(true, fresh.streamOnvif) // part of the stream: nothing answers while the stream is off
         store.update { it.copy(streamEnabled = true) }
         assertEquals(false, store.settings.value.streamReady) // no user name and password yet: nothing is served
         assertEquals(true, store.settings.value.microphoneNeeded) // its sound wants the microphone permission

@@ -151,6 +151,8 @@ data class KioskSettings(
     val streamAudio: Boolean = true,
     /** Where still pictures and MJPEG are served (http://tablet:8080/snapshot.jpg); 0 = not at all. */
     val streamHttpPort: Int = STREAM_HTTP_PORT_DEFAULT,
+    /** Recorders can find the camera and read its stream address the ONVIF way (needs [streamHttpPort]). */
+    val streamOnvif: Boolean = true,
 ) {
     /**
      * The camera stream is switched on and has its login, so it runs: it then owns the camera (and, with
@@ -281,6 +283,7 @@ class SettingsStore(context: Context) {
             streamLens = enum(getString(K_STREAM_LENS, null), d.streamLens),
             streamAudio = getBoolean(K_STREAM_AUDIO, d.streamAudio),
             streamHttpPort = getInt(K_STREAM_HTTP_PORT, d.streamHttpPort),
+            streamOnvif = getBoolean(K_STREAM_ONVIF, d.streamOnvif),
         ).normalized()
     }
 
@@ -334,6 +337,7 @@ class SettingsStore(context: Context) {
         putString(K_STREAM_LENS, s.streamLens.name)
         putBoolean(K_STREAM_AUDIO, s.streamAudio)
         putInt(K_STREAM_HTTP_PORT, s.streamHttpPort)
+        putBoolean(K_STREAM_ONVIF, s.streamOnvif)
     }
 
     private inline fun <reified E : Enum<E>> enum(name: String?, default: E): E =
@@ -389,6 +393,7 @@ class SettingsStore(context: Context) {
         private const val K_STREAM_LENS = "streamLens"
         private const val K_STREAM_AUDIO = "streamAudio"
         private const val K_STREAM_HTTP_PORT = "streamHttpPort"
+        private const val K_STREAM_ONVIF = "streamOnvif"
 
         /** Clamps every value to its range so a bad command can't store nonsense. */
         fun KioskSettings.normalized(): KioskSettings = copy(

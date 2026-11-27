@@ -147,6 +147,11 @@ network (Blue Iris, Frigate, Home Assistant's own camera integrations, VLC, ffmp
   - video and sound: `rtsp://<tablet>:8554/live` (H.264, AAC-LC 16 kHz mono; RTP over TCP or UDP)
   - still picture: `http://<tablet>:8080/snapshot.jpg` (640×480)
   - Motion JPEG: `http://<tablet>:8080/mjpeg` (640×480, about four pictures a second)
+- **ONVIF-compatible**: the tablet answers a recorder's camera search (WS-Discovery) and the ONVIF requests a
+  recorder uses to set a camera up by itself: device information, profiles, stream address, snapshot address. The
+  ONVIF address is `http://<tablet>:8080/onvif/device_service`, the login is the stream's user name and password.
+  It only describes the stream; nothing can be changed through it, and there is no PTZ, events or recording
+  control. It is not a certified ONVIF device. *Let recorders find the camera (ONVIF)* on the tab switches it off.
 - **Blue Iris**: add a camera, *Network IP*, the tablet's address, port 8554, the user name and password, *RTSP
   H.264/H.265/MJPG/MPEG4*, video path `/live`. Give the tablet a fixed address in the router.
 - **Login**: every request needs it, as Digest (the password never crosses the network) or Basic. Ten wrong logins
@@ -163,7 +168,7 @@ network (Blue Iris, Frigate, Home Assistant's own camera integrations, VLC, ffmp
   and the Motion, Movement, Sound and Sound level sensors keep working; they are fed from the stream instead of
   their own watchers. Home Assistant's *Camera* entity keeps getting its picture every 15 s.
 - **In Home Assistant**: a *Camera stream* switch, its settings (sound, picture size, frame rate, bit rate, camera,
-  ports, path) and two diagnostic sensors, *Camera stream status* (off, needs_login, needs_camera, starting, ready,
+  ports, path, ONVIF) and two diagnostic sensors, *Camera stream status* (off, needs_login, needs_camera, starting, ready,
   streaming, error) and *Camera stream viewers*.
 - **Not for the internet**: neither RTSP nor the pictures are encrypted. Keep it on the home network; don't forward
   the ports on the router.
@@ -433,7 +438,8 @@ text.hallway_tablet_page` and `data.value: <url>`.
   battery, Wi-Fi, memory and storage.
 - `stream/`: `RtspServer` (pure Kotlin, tested: RTSP 1.0 over plain sockets, Digest and Basic login on every
   request, RTP over interleaved TCP or UDP, sender reports, a bounded queue per viewer), `Rtp` (H.264 and AAC
-  packetizing), `CameraHttpServer` (still picture and Motion JPEG), `StreamCamera` (Camera2: one session feeding a
+  packetizing), `CameraHttpServer` (still picture and Motion JPEG), `Onvif` (pure Kotlin, tested: the read-only SOAP
+  answers on the HTTP port with a WS-UsernameToken login, and the WS-Discovery listener), `StreamCamera` (Camera2: one session feeding a
   small YUV reader for the detectors and stills, plus the encoder's surface while someone watches), `VideoEncoder` and
   `AudioCapture` (MediaCodec H.264 and AAC), and `CameraStream`, which ties them together. `service/StreamService`
   is the camera-and-microphone foreground service it runs in. No streaming library: the one maintained RTSP server
