@@ -21,9 +21,9 @@ DATA = {"repository": REPO, "token": "", "interval_hours": 6}
 
 @pytest.fixture
 def www(hass, tmp_path):
-    """A config folder of our own, without www yet."""
+    """A config folder of our own; the files go in <config>/homekiosk, not in www."""
     hass.config.config_dir = str(tmp_path)
-    return tmp_path / "www" / "homekiosk"
+    return tmp_path / "homekiosk"
 
 
 async def _setup(hass, data=DATA):
@@ -159,12 +159,58 @@ async def test_options_change_the_settings(hass, www, github):
     assert entry.runtime_data.update_interval.total_seconds() == 24 * 3600
 
 
-async def test_local_is_served_without_a_restart(hass, www, github, hass_client):
-    """www did not exist when Home Assistant started, so the integration has to serve /local/ itself."""
+async def test_the_files_need_a_login(hass, www, github, hass_client, hass_client_no_auth, tmp_path):
+    """Nothing goes into www, and /api/homekiosk/ answers a caller with an access token only."""
     await _setup(hass)
+    assert not (tmp_path / "www").exists()
+
+    anyone = await hass_client_no_auth()
+    for name in ("latest.json", "homekiosk-1.2.3.apk"):
+        assert (await anyone.get(f"/api/homekiosk/{name}")).status == 401
+        assert (await anyone.get(f"/local/homekiosk/{name}")).status == 404
+
     client = await hass_client()
-    response = await client.get("/local/homekiosk/latest.json")
+    response = await client.get("/api/homekiosk/latest.json")
     assert response.status == 200
     assert (await response.json())["version"] == "1.2.3"
-    response = await client.get("/local/homekiosk/homekiosk-1.2.3.apk")
+    response = await client.get("/api/homekiosk/homekiosk-1.2.3.apk")
     assert await response.read() == APK
+    # Only the files the integration writes: no other name, no way out of the folder.
+    (www / "notes.txt").write_text("private")
+    for name in ("notes.txt", "homekiosk-9.9.9.apk", "latest.json.part", "homekiosk-1.2.3.apk.part"):
+        assert (await client.get(f"/api/homekiosk/{name}")).status == 404
+    assert (await client.get("/api/homekiosk/..%2Fsecrets.yaml")).status in (400, 404)
+
+
+def _tablet(hass, name, version):
+    entry = er.async_get(hass).async_get_or_create("update", "mqtt", f"homekiosk_{name}_update", suggested_object_id=name)
+    if version is not None:
+        hass.states.async_set(entry.entity_id, "off", {"installed_version": version})
+
+
+def _old_public_files(tmp_path):
+    public = tmp_path / "www" / "homekiosk"
+    public.mkdir(parents=True)
+    (public / "homekiosk-0.3.1.apk").write_bytes(b"old")
+    (public / "latest.json").write_text("{}")
+    return public
+
+
+async def test_old_public_files_go_once_the_tablets_log_in(hass, www, github, tmp_path):
+    public = _old_public_files(tmp_path)
+    (tmp_path / "www" / "floorplan.png").write_bytes(b"not ours")
+    _tablet(hass, "kitchen", "0.3.2")
+    _tablet(hass, "hall", "1.0.0")
+    await _setup(hass)
+    assert not public.exists()
+    assert (tmp_path / "www" / "floorplan.png").exists()
+    assert (www / "homekiosk-1.2.3.apk").exists()
+
+
+@pytest.mark.parametrize("versions", [[], ["0.3.1"], ["0.3.2", "0.3.1"], ["0.3.2", None], ["0.3.2", "unknown"]])
+async def test_old_public_files_stay_while_a_tablet_needs_them(hass, www, github, tmp_path, versions):
+    public = _old_public_files(tmp_path)
+    for number, version in enumerate(versions):
+        _tablet(hass, f"tablet{number}", version)
+    await _setup(hass)
+    assert sorted(os.listdir(public)) == ["homekiosk-0.3.1.apk", "latest.json"]

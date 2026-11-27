@@ -285,7 +285,7 @@ object Discovery {
             component(SCREENSHOT, "button", "Take screenshot") { command(SCREENSHOT); this["payload_press"] = JsonPrimitive(PAYLOAD_PRESS); icon("mdi:monitor-screenshot"); diagnostic() }
             component(CLEAR_CACHE, "button", "Clear site data") { command(CLEAR_CACHE); this["payload_press"] = JsonPrimitive(PAYLOAD_PRESS); icon("mdi:broom"); config() }
 
-            // The app itself: installed and newest version (from Home Assistant's www folder), and an Install button
+            // The app itself: installed and newest version (from Home Assistant), and an Install button
             component(UPDATE, "update", "App") {
                 this["state_topic"] = JsonPrimitive(t.update)
                 command(UPDATE)

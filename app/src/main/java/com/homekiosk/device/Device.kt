@@ -63,7 +63,7 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
     private val facts = DeviceFacts(context)
     val sounds = Sounds(context)
     val ha = HaClient(settings.settings)
-    /** App updates from Home Assistant's `www` folder. */
+    /** App updates from Home Assistant. */
     val updater = Updater(context, scope, settings.settings)
     private val _motion = MutableSharedFlow<Long>(extraBufferCapacity = 8)
     /** Emits (elapsed-realtime ms) whenever the front camera sees movement, whether or not it wakes the screen. */

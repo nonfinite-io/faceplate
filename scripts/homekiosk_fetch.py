@@ -1,24 +1,25 @@
 #!/usr/bin/env python3
-"""Puts the newest Home Kiosk release where the tablet looks for updates: Home Assistant's www folder.
+"""Gets Home Kiosk releases into Home Assistant by hand: the app's APK, and the Home Kiosk integration itself.
 
-The tablet reads http://<home assistant>:8123/local/homekiosk/latest.json (the file www/homekiosk/latest.json in
-Home Assistant's config folder) and installs the APK named there. This script downloads the latest GitHub release's
-APK into that folder and writes latest.json beside it. Python 3 standard library only, so it runs:
+The tablets get their updates from the Home Kiosk integration (custom_components/homekiosk), which keeps the newest
+APK and latest.json in <config>/homekiosk and hands them out at /api/homekiosk/ to a caller with an access token.
+The integration downloads each release by itself; this script is for what it cannot do. Python 3 standard library
+only, so it runs inside Home Assistant as a shell_command (see README, Updates):
 
-  inside Home Assistant, as a shell_command (see README, Updates):
+  install or update the integration without HACS (a private repository), then restart Home Assistant:
+      python3 /config/homekiosk_fetch.py --integration
+
+  put a release's APK where the integration serves it from (the integration does this by itself too):
       python3 /config/homekiosk_fetch.py
-    The GitHub token comes from the line `homekiosk_github_token: ...` in /config/secrets.yaml.
 
-  on a computer, writing to Home Assistant's config share:
-      GH_TOKEN=... python3 scripts/homekiosk_fetch.py --dest /Volumes/config/www/homekiosk
+  publish an APK you already have (no GitHub involved):
+      python3 scripts/homekiosk_fetch.py --apk homekiosk-1.2.3.apk --dest /Volumes/config/homekiosk
 
-  with an APK you already have (no GitHub involved):
-      python3 scripts/homekiosk_fetch.py --apk homekiosk-1.2.3.apk --dest /Volumes/config/www/homekiosk
-
-While the repository is private GitHub needs a token: a fine-grained personal access token limited to this one
+The GitHub token comes from GH_TOKEN, or from the line `homekiosk_github_token: ...` in /config/secrets.yaml.
+While the repository is private GitHub needs one: a fine-grained personal access token limited to this one
 repository with "Contents: Read-only" is enough. A public repository needs none.
 
-The Home Kiosk integration (custom_components/homekiosk, installed through HACS) does the same without this script.
+Nothing is written to Home Assistant's www folder: files there can be downloaded without a login.
 """
 import argparse
 import hashlib
@@ -27,6 +28,8 @@ import os
 import re
 import shutil
 import sys
+import tarfile
+import tempfile
 import urllib.error
 import urllib.request
 
@@ -110,9 +113,48 @@ def publish(dest, apk_name, version, notes, write_apk):
     return manifest
 
 
+COMPONENT = "custom_components/homekiosk/"
+
+
+def install_integration(config, repo, tag, token):
+    """Replaces <config>/custom_components/homekiosk with the one in the release's source."""
+    api = "https://api.github.com/repos/%s/tarball/%s" % (repo, tag)
+    target = os.path.join(config, "custom_components", "homekiosk")
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    fresh = tempfile.mkdtemp(prefix="homekiosk.", dir=os.path.dirname(target))
+    try:
+        count = 0
+        with _open(api, token, "application/vnd.github+json") as r, tarfile.open(fileobj=r, mode="r|gz") as tar:
+            for member in tar:
+                # "<owner>-<repo>-<commit>/custom_components/homekiosk/<file>": plain files below that folder only.
+                inside = member.name.partition("/")[2]
+                if not member.isfile() or not inside.startswith(COMPONENT):
+                    continue
+                parts = inside[len(COMPONENT):].split("/")
+                if not all(parts) or any(part in (".", "..") for part in parts):
+                    continue
+                path = os.path.join(fresh, *parts)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with tar.extractfile(member) as source, open(path, "wb") as f:
+                    shutil.copyfileobj(source, f)
+                count += 1
+        if not os.path.exists(os.path.join(fresh, "manifest.json")):
+            raise SystemExit("%s has no custom_components/homekiosk" % tag)
+        with open(os.path.join(fresh, "manifest.json"), encoding="utf-8") as f:
+            version = json.load(f).get("version")
+        shutil.rmtree(target, ignore_errors=True)
+        os.chmod(fresh, 0o755)
+        os.replace(fresh, target)
+    finally:
+        shutil.rmtree(fresh, ignore_errors=True)
+    print("Installed the Home Kiosk integration %s (%d files, from %s) in %s. Restart Home Assistant to load it." % (version, count, tag, target))
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Put the newest Home Kiosk APK in Home Assistant's www folder.")
-    parser.add_argument("--dest", default="/config/www/homekiosk", help="folder served as /local/homekiosk (default: %(default)s)")
+    parser = argparse.ArgumentParser(description="Get a Home Kiosk release into Home Assistant: the APK, or the integration.")
+    parser.add_argument("--dest", default="/config/homekiosk", help="folder the integration serves the APK from (default: %(default)s)")
+    parser.add_argument("--integration", action="store_true", help="install custom_components/homekiosk from the release instead of fetching the APK")
+    parser.add_argument("--config", default="/config", help="Home Assistant's config folder, for --integration (default: %(default)s)")
     parser.add_argument("--repo", default=REPO, help="GitHub repository (default: %(default)s)")
     parser.add_argument("--tag", help="a release tag like v1.2.3 (default: the latest release)")
     parser.add_argument("--apk", help="publish this local homekiosk-X.Y.Z.apk instead of downloading a release")
@@ -132,6 +174,9 @@ def main():
     api = "https://api.github.com/repos/%s/releases/%s" % (args.repo, "tags/" + args.tag if args.tag else "latest")
     with _open(api, token, "application/vnd.github+json") as r:
         release = json.load(r)
+    if args.integration:
+        install_integration(args.config, args.repo, release["tag_name"], token)
+        return
     asset = next((a for a in release.get("assets", []) if APK_NAME.match(a.get("name", ""))), None)
     if asset is None:
         raise SystemExit("Release %s has no homekiosk-X.Y.Z.apk (did its build fail?)" % release.get("tag_name"))

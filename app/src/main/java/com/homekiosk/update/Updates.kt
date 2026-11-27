@@ -5,9 +5,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import com.homekiosk.data.KioskSettings
 import java.net.URI
 
-/** What Home Assistant's `www` folder says the newest version is (`latest.json`, written by the Home Kiosk integration or `scripts/homekiosk_fetch.py`). */
+/** What Home Assistant says the newest version is (`latest.json`, kept by the Home Kiosk integration). */
 data class UpdateManifest(
     val version: String,
     /** Absolute URL of the APK, resolved against the manifest's own address. */
@@ -37,8 +38,18 @@ object Updates {
     private val json = Json { ignoreUnknownKeys = true }
     private val SHA256 = Regex("[0-9a-f]{64}")
 
-    /** Home Assistant serves `<config>/www/` as `/local/`, without a login. */
-    const val MANIFEST_PATH = "/local/homekiosk/latest.json"
+    /** Served by the Home Kiosk integration in Home Assistant, to a caller with an access token only. */
+    const val MANIFEST_PATH = "/api/homekiosk/latest.json"
+
+    /** Whether [url] is on the Home Assistant this tablet uses: only those requests carry the access token. */
+    fun onHomeAssistant(url: String, haBaseUrl: String): Boolean {
+        val origin = KioskSettings.originOf(url)
+        return origin.isNotEmpty() && origin.equals(KioskSettings.originOf(haBaseUrl), ignoreCase = true)
+    }
+
+    /** Whether [url] is one Home Assistant only answers after a login (its `/api/`), unlike a file server elsewhere. */
+    fun needsLogin(url: String, haBaseUrl: String): Boolean =
+        onHomeAssistant(url, haBaseUrl) && runCatching { URI(url.trim()).path.orEmpty().startsWith("/api/") }.getOrDefault(false)
 
     /** The manifest address: the setting, or the default place on the Home Assistant the tablet uses. "" when unknown. */
     fun manifestUrl(setting: String, haBaseUrl: String): String =

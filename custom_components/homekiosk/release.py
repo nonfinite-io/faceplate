@@ -1,4 +1,4 @@
-"""GitHub releases and the folder the tablet reads: no Home Assistant imports, so it is easy to test."""
+"""GitHub releases and the folder the tablets are served from: no Home Assistant imports, so it is easy to test."""
 
 from __future__ import annotations
 
@@ -164,3 +164,25 @@ def publish(folder: str, downloaded: str, release: Release, sha256: str) -> dict
         if APK_NAME.match(name) and name != release.apk_name:
             os.remove(os.path.join(folder, name))
     return manifest
+
+
+def version_tuple(version: Any) -> tuple[int, int, int] | None:
+    """`1.2.3` as numbers, None for anything else."""
+    match = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", str(version).strip())
+    return (int(match[1]), int(match[2]), int(match[3])) if match else None
+
+
+def remove_public_copy(folder: str) -> bool:
+    """Delete what earlier versions put in www (latest.json, APKs, half downloads) and the folder if that empties it."""
+    if not os.path.isdir(folder):
+        return False
+    removed = False
+    for name in os.listdir(folder):
+        if name == MANIFEST_NAME or APK_NAME.match(name) or name.endswith(".part"):
+            os.remove(os.path.join(folder, name))
+            removed = True
+    try:
+        os.rmdir(folder)
+    except OSError:  # something else lives there; not ours to delete
+        pass
+    return removed

@@ -1,4 +1,4 @@
-"""The version waiting in www/homekiosk for the tablets."""
+"""The version waiting in Home Assistant for the tablets."""
 
 from __future__ import annotations
 

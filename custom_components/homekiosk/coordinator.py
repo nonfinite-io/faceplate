@@ -1,4 +1,4 @@
-"""Checks GitHub for a newer release and keeps www/homekiosk up to date."""
+"""Checks GitHub for a newer release and keeps the folder the tablets are served from up to date."""
 
 from __future__ import annotations
 
@@ -21,9 +21,19 @@ from .const import (
     CONF_TOKEN,
     DEFAULT_INTERVAL_HOURS,
     DOMAIN,
-    WWW_FOLDER,
+    FIRST_VERSION_WITH_LOGIN,
+    LEGACY_WWW_FOLDER,
+    STORE_FOLDER,
 )
-from .release import ReleaseError, download, fetch_latest, publish, read_manifest
+from .release import (
+    ReleaseError,
+    download,
+    fetch_latest,
+    publish,
+    read_manifest,
+    remove_public_copy,
+    version_tuple,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -43,7 +53,8 @@ class HomeKioskCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             name=DOMAIN,
             update_interval=timedelta(hours=entry.data.get(CONF_INTERVAL_HOURS, DEFAULT_INTERVAL_HOURS)),
         )
-        self.folder = hass.config.path("www", WWW_FOLDER)
+        self.folder = hass.config.path(STORE_FOLDER)
+        self.public_folder = hass.config.path("www", LEGACY_WWW_FOLDER)
 
     async def _async_update_data(self) -> dict[str, Any]:
         session = async_get_clientsession(self.hass)
@@ -54,6 +65,7 @@ class HomeKioskCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             release = await fetch_latest(session, repository, token)
             manifest = await run(read_manifest, self.folder)
             if manifest.get("version") == release.version and manifest.get("apk") == release.apk_name:
+                await self._drop_public_copy()
                 return manifest
             part = os.path.join(self.folder, release.apk_name + ".part")
             sha256 = await download(session, release, token, part, run)
@@ -64,7 +76,30 @@ class HomeKioskCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             raise UpdateFailed(f"Could not get the release from GitHub: {err}") from err
         _LOGGER.info("Home Kiosk %s is ready for the tablets in %s", release.version, self.folder)
         await self._tell_tablets()
+        await self._drop_public_copy()
         return manifest
+
+    async def _drop_public_copy(self) -> None:
+        """Up to 0.3.1 the files lay in www, where no login is asked. Delete them once no tablet reads them there."""
+        registry = er.async_get(self.hass)
+        versions = []
+        for entity in registry.entities.values():
+            if (
+                entity.platform == "mqtt"
+                and entity.domain == "update"
+                and entity.unique_id.startswith("homekiosk_")
+                and entity.unique_id.endswith("_update")
+                and not entity.disabled
+            ):
+                state = self.hass.states.get(entity.entity_id)
+                versions.append(version_tuple(state.attributes.get("installed_version")) if state else None)
+        if not versions or any(version is None or version < FIRST_VERSION_WITH_LOGIN for version in versions):
+            return  # a tablet on an older version (or one not heard from) would be cut off from its update
+        try:
+            if await self.hass.async_add_executor_job(remove_public_copy, self.public_folder):
+                _LOGGER.warning("Removed the update files earlier versions left in %s: the tablets log in now", self.public_folder)
+        except OSError:
+            _LOGGER.warning("Could not remove the old update files in %s", self.public_folder, exc_info=True)
 
     async def _tell_tablets(self) -> None:
         """Press every tablet's "Check for update" button, so they see the new version now and not within the hour."""
