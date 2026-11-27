@@ -10,6 +10,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import androidx.core.net.toUri
@@ -156,9 +157,22 @@ class Kiosk(private val context: Context) {
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    fun batteryOptimizationIntent(): Intent =
-        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri())
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    /** Android leaves the app alone when idle ("unrestricted" battery use): it isn't paused and keeps its network. */
+    val isBatteryUnrestricted: Boolean
+        get() = runCatching {
+            context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName)
+        }.getOrNull() == true
+
+    /**
+     * Where battery use is set to unrestricted, best first; the caller opens the first one the tablet has. Android's
+     * one-tap question closes at once without showing anything when the app is already unrestricted, and not every
+     * Fire OS version has it, so the list of all apps and this app's own page follow.
+     */
+    fun batteryOptimizationIntents(): List<Intent> = listOf(
+        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri()),
+        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+        appDetailsIntent(),
+    ).map { it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
 
     companion object {
         private const val TAG = "Kiosk"

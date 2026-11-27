@@ -64,7 +64,7 @@ the broker.
    - **Screen**: brightness, screensaver and screen-off timers, what "off" means.
    - **Kiosk → Device admin → Allow**: lets the app turn the display off (the *Display off* mode and the *Screen*
      switch in Home Assistant).
-   - **Kiosk → Battery → Unrestricted**: keeps Fire OS from pausing the app.
+   - **Kiosk → Battery → Allow**: keeps Fire OS from pausing the app. The row says *Unrestricted* once it is.
    - **Kiosk → Kiosk mode** (optional), then **Return to the kiosk → Allow**: Fire OS never lets another app be its
      home screen (no chooser, and its home settings page closes itself), so the app brings itself back instead. Allow
      opens the tablet's Accessibility settings; there, under *Services*, switch *Home Kiosk: return to the kiosk* on.
