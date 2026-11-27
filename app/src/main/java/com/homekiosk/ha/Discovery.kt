@@ -34,15 +34,52 @@ data class KioskSnapshot(
     val ip: String,
     val wakeReason: String,
     val appVersion: String,
+    /** The settings as they are, for the entities of [SettingEntities]. */
+    val settings: KioskSettings,
+    /** awake, screensaver or off. */
+    val screenState: String,
+    /** The backlight right now (auto brightness, screensaver and the dark screen move it), 0-100 %. */
+    val brightnessNowPct: Int,
+    /** How loud the room is, see `AmbientController.soundLevelDb`; null while the microphone is off. */
+    val soundLevelDb: Double?,
+    /** How much of the camera's view moved lately, 0-100 %; null while the camera is off. */
+    val motionLevelPct: Int?,
+    val batteryState: String,
+    val powerSource: String,
+    val batteryHealth: String,
+    val batteryVolts: Double?,
+    /** Null when the tablet isn't on Wi-Fi. */
+    val wifiSignalDbm: Int?,
+    val wifiLinkMbps: Int?,
+    val memoryFreeMb: Long,
+    val storageFreeGb: Double,
+    val uptimeSec: Long,
+    val appUptimeSec: Long,
+    val cameraActive: Boolean,
+    val microphoneActive: Boolean,
+    val audioPlaying: Boolean,
+    /** The kiosk page is what is on the tablet's screen (not Android's settings or another app). */
+    val onScreen: Boolean,
+    /** landscape or portrait. */
+    val orientation: String,
+    // Hardware a tablet may not have: null without the sensor (its entity isn't announced then) or before a reading.
+    val tiltDeg: Double?,
+    val near: Boolean?,
+    val pressureHpa: Double?,
+    val ambientTempC: Double?,
+    val humidityPct: Double?,
 )
 
 /** A command Home Assistant sent (an entity was operated). */
 sealed class Command {
-    data class Switch(val key: String, val on: Boolean) : Command()
-    data class Number(val key: String, val value: Double) : Command()
-    data class Text(val key: String, val text: String) : Command()
-    data class Press(val key: String) : Command()
-    data class Unknown(val key: String, val payload: String) : Command()
+    /** The entity it is for: the last part of its command topic. */
+    abstract val key: String
+
+    data class Switch(override val key: String, val on: Boolean) : Command()
+    data class Number(override val key: String, val value: Double) : Command()
+    data class Text(override val key: String, val text: String) : Command()
+    data class Press(override val key: String) : Command()
+    data class Unknown(override val key: String, val payload: String) : Command()
 }
 
 /**
@@ -84,11 +121,44 @@ object Discovery {
     const val CAMERA = "camera"
     const val UPDATE = "update"
     const val CHECK_UPDATE = "check_update"
+    const val STOP_AUDIO = "stop_audio"
+    const val FOREGROUND = "foreground"
+    const val SCREEN_STATE = "screen_state"
+    const val BRIGHTNESS_NOW = "brightness_now"
+    const val SOUND_LEVEL = "sound_level"
+    const val MOTION_LEVEL = "motion_level"
+    const val BATTERY_STATE = "battery_state"
+    const val POWER_SOURCE = "power_source"
+    const val BATTERY_HEALTH = "battery_health"
+    const val BATTERY_VOLTAGE = "battery_voltage"
+    const val WIFI_SIGNAL = "wifi_signal"
+    const val WIFI_SPEED = "wifi_speed"
+    const val MEMORY_FREE = "memory_free"
+    const val STORAGE_FREE = "storage_free"
+    const val UPTIME = "uptime"
+    const val APP_UPTIME = "app_uptime"
+    const val CAMERA_ACTIVE = "camera_active"
+    const val MICROPHONE_ACTIVE = "microphone_active"
+    const val AUDIO_PLAYING = "audio_playing"
+    const val ON_SCREEN = "on_screen"
+    const val ORIENTATION = "orientation"
+    // Hardware a tablet may not have; announced only when DeviceInfo.sensors names them.
+    const val TILT = "tilt"
+    const val MOVED = "moved"
+    const val NEAR = "near"
+    const val PRESSURE = "pressure"
+    const val AMBIENT_TEMPERATURE = "ambient_temperature"
+    const val HUMIDITY = "humidity"
+
+    const val SCREEN_AWAKE = "awake"
+    const val SCREEN_SCREENSAVER = "screensaver"
+    const val SCREEN_OFF = "off"
+    val SCREEN_STATES = listOf(SCREEN_AWAKE, SCREEN_SCREENSAVER, SCREEN_OFF)
 
     val SWITCHES = listOf(SCREEN, SCREENSAVER, MOTION_DETECTION, SOUND_DETECTION, MAINTENANCE, KIOSK_MODE)
     val NUMBERS = listOf(BRIGHTNESS, SCREENSAVER_BRIGHTNESS, SCREENSAVER_TIMER, SCREEN_OFF_TIMER, VOLUME, SOUND_THRESHOLD)
     val TEXTS = listOf(URL, SPEAK, MESSAGE, PLAY_SOUND)
-    val BUTTONS = listOf(RELOAD, START_PAGE, RESTART, REBOOT, SCREENSHOT, CLEAR_CACHE, CHECK_UPDATE)
+    val BUTTONS = listOf(RELOAD, START_PAGE, RESTART, REBOOT, SCREENSHOT, CLEAR_CACHE, CHECK_UPDATE, STOP_AUDIO, FOREGROUND)
 
     const val MOTION_OFF_DELAY_SEC = 15
     /** Home Assistant's `text` entities hold at most this many characters. */
@@ -110,6 +180,14 @@ object Discovery {
         /** Shown as the device's configuration link; the Home Assistant URL the tablet uses, or null. */
         val configurationUrl: String?,
         val canReboot: Boolean,
+        /** The optional hardware sensors this tablet has: [TILT], [MOVED], [NEAR], [PRESSURE], [AMBIENT_TEMPERATURE], [HUMIDITY]. */
+        val sensors: Set<String> = emptySet(),
+        /** The front camera's pictures go to Home Assistant (the Camera pictures setting). */
+        val cameraPictures: Boolean = true,
+        val batteryStates: List<String> = emptyList(),
+        val powerSources: List<String> = emptyList(),
+        val batteryHealths: List<String> = emptyList(),
+        val orientations: List<String> = emptyList(),
     )
 
     /**
@@ -237,8 +315,86 @@ object Discovery {
                 this["off_delay"] = JsonPrimitive(MOTION_OFF_DELAY_SEC)
             }
 
+            component(STOP_AUDIO, "button", "Stop audio") { command(STOP_AUDIO); this["payload_press"] = JsonPrimitive(PAYLOAD_PRESS); icon("mdi:volume-off") }
+            component(FOREGROUND, "button", "Show kiosk") { command(FOREGROUND); this["payload_press"] = JsonPrimitive(PAYLOAD_PRESS); icon("mdi:application-export"); config() }
+
+            // The rest of the settings, see SettingEntities
+            for (e in SettingEntities.ALL) {
+                when (e) {
+                    is SettingEntity.Toggle -> component(e.key, "switch", e.name) { state(e.key); command(e.key); icon(e.icon); config() }
+                    is SettingEntity.Range -> component(e.key, "number", e.name) {
+                        state(e.key); command(e.key); icon(e.icon); config()
+                        this["min"] = JsonPrimitive(e.min); this["max"] = JsonPrimitive(e.max); this["step"] = JsonPrimitive(e.step)
+                        e.unit?.let { this["unit_of_measurement"] = JsonPrimitive(it) }
+                        this["mode"] = JsonPrimitive("slider")
+                    }
+                    is SettingEntity.Choice -> component(e.key, "select", e.name) {
+                        state(e.key); command(e.key); icon(e.icon); config()
+                        this["options"] = JsonArray(e.options.map { JsonPrimitive(it) })
+                    }
+                    is SettingEntity.Line -> component(e.key, "text", e.name) {
+                        state(e.key); command(e.key); icon(e.icon); config()
+                        this["max"] = JsonPrimitive(TEXT_MAX)
+                    }
+                }
+            }
+
+            // More sensors: the room, the screen, power, the network, the tablet itself
+            fun MutableMap<String, JsonElement>.measurement(deviceClass: String?, unit: String, precision: Int? = null) {
+                deviceClass?.let { this["device_class"] = JsonPrimitive(it) }
+                this["unit_of_measurement"] = JsonPrimitive(unit)
+                this["state_class"] = JsonPrimitive("measurement")
+                precision?.let { this["suggested_display_precision"] = JsonPrimitive(it) }
+            }
+            fun MutableMap<String, JsonElement>.oneOf(options: List<String>) {
+                this["device_class"] = JsonPrimitive("enum")
+                this["options"] = JsonArray(options.map { JsonPrimitive(it) })
+            }
+            fun MutableMap<String, JsonElement>.onOff(key: String, deviceClass: String?) {
+                state(key)
+                deviceClass?.let { this["device_class"] = JsonPrimitive(it) }
+            }
+            // Loudness only, measured on the tablet; unknown (a JSON null) while the microphone is off.
+            component(SOUND_LEVEL, "sensor", "Sound level") { state(SOUND_LEVEL); measurement("sound_pressure", "dB", 0) }
+            component(MOTION_LEVEL, "sensor", "Movement") { state(MOTION_LEVEL); measurement(null, "%", 0); icon("mdi:motion-sensor") }
+            component(SCREEN_STATE, "sensor", "Screen state") { state(SCREEN_STATE); oneOf(SCREEN_STATES); icon("mdi:tablet"); diagnostic() }
+            component(BRIGHTNESS_NOW, "sensor", "Current brightness") { state(BRIGHTNESS_NOW); measurement(null, "%", 0); icon("mdi:brightness-percent"); diagnostic() }
+            component(BATTERY_STATE, "sensor", "Battery state") { state(BATTERY_STATE); oneOf(info.batteryStates); icon("mdi:battery-charging"); diagnostic() }
+            component(POWER_SOURCE, "sensor", "Power source") { state(POWER_SOURCE); oneOf(info.powerSources); icon("mdi:power-plug"); diagnostic() }
+            component(BATTERY_HEALTH, "sensor", "Battery health") { state(BATTERY_HEALTH); oneOf(info.batteryHealths); icon("mdi:battery-heart-variant"); diagnostic() }
+            component(BATTERY_VOLTAGE, "sensor", "Battery voltage") { state(BATTERY_VOLTAGE); measurement("voltage", "V", 2); diagnostic() }
+            component(WIFI_SIGNAL, "sensor", "Wi-Fi signal") { state(WIFI_SIGNAL); measurement("signal_strength", "dBm", 0); diagnostic() }
+            component(WIFI_SPEED, "sensor", "Wi-Fi link speed") { state(WIFI_SPEED); measurement("data_rate", "Mbit/s", 0); diagnostic() }
+            component(MEMORY_FREE, "sensor", "Free memory") { state(MEMORY_FREE); measurement("data_size", "MB", 0); icon("mdi:memory"); diagnostic() }
+            component(STORAGE_FREE, "sensor", "Free storage") { state(STORAGE_FREE); measurement("data_size", "GB", 1); icon("mdi:harddisk"); diagnostic() }
+            // Durations without a state class: nobody needs long-term statistics of an uptime.
+            component(UPTIME, "sensor", "Uptime") { state(UPTIME); this["device_class"] = JsonPrimitive("duration"); this["unit_of_measurement"] = JsonPrimitive("s"); icon("mdi:timer-outline"); diagnostic() }
+            component(APP_UPTIME, "sensor", "App uptime") { state(APP_UPTIME); this["device_class"] = JsonPrimitive("duration"); this["unit_of_measurement"] = JsonPrimitive("s"); icon("mdi:timer-outline"); diagnostic() }
+            component(ORIENTATION, "sensor", "Orientation") { state(ORIENTATION); oneOf(info.orientations); icon("mdi:screen-rotation"); diagnostic() }
+            component(CAMERA_ACTIVE, "binary_sensor", "Camera watching") { onOff(CAMERA_ACTIVE, "running"); icon("mdi:camera-front"); diagnostic() }
+            component(MICROPHONE_ACTIVE, "binary_sensor", "Microphone listening") { onOff(MICROPHONE_ACTIVE, "running"); icon("mdi:microphone"); diagnostic() }
+            component(AUDIO_PLAYING, "binary_sensor", "Audio playing") { onOff(AUDIO_PLAYING, "running"); icon("mdi:speaker-wireless") }
+            component(ON_SCREEN, "binary_sensor", "Kiosk on screen") { onOff(ON_SCREEN, null); icon("mdi:monitor-dashboard"); diagnostic() }
+
+            // Hardware only some tablets have: announced when this one has it, never created otherwise.
+            if (TILT in info.sensors) component(TILT, "sensor", "Tilt") { state(TILT); measurement(null, "°", 0); icon("mdi:angle-acute"); diagnostic() }
+            if (MOVED in info.sensors) component(MOVED, "binary_sensor", "Tablet moved") {
+                this["state_topic"] = JsonPrimitive(t.moved)
+                this["device_class"] = JsonPrimitive("vibration")
+                this["off_delay"] = JsonPrimitive(MOTION_OFF_DELAY_SEC)
+            }
+            if (NEAR in info.sensors) component(NEAR, "binary_sensor", "Something near") { onOff(NEAR, "occupancy") }
+            if (PRESSURE in info.sensors) component(PRESSURE, "sensor", "Air pressure") { state(PRESSURE); measurement("atmospheric_pressure", "hPa", 1) }
+            if (AMBIENT_TEMPERATURE in info.sensors) component(AMBIENT_TEMPERATURE, "sensor", "Room temperature") { state(AMBIENT_TEMPERATURE); measurement("temperature", "°C", 1) }
+            if (HUMIDITY in info.sensors) component(HUMIDITY, "sensor", "Humidity") { state(HUMIDITY); measurement("humidity", "%", 0) }
+
             // Pictures
-            component(CAMERA, "camera", "Camera") { this["topic"] = JsonPrimitive(t.camera); icon("mdi:camera-front") }
+            if (info.cameraPictures) {
+                component(CAMERA, "camera", "Camera") { this["topic"] = JsonPrimitive(t.camera); icon("mdi:camera-front") }
+            } else {
+                // Switched off: Home Assistant removes the entity (the same form as the reboot button above).
+                put(CAMERA, JsonObject(mapOf("p" to JsonPrimitive("camera"))))
+            }
             // JPEG, not PNG: Mosquitto 2.1+ drops packets over 2 MB by default, and a tablet-size PNG can be that big.
             component(SCREENSHOT + "_image", "image", "Screenshot") { this["image_topic"] = JsonPrimitive(t.screenshot); this["content_type"] = JsonPrimitive("image/jpeg"); diagnostic() }
         }
@@ -267,6 +423,34 @@ object Discovery {
         put(IP, s.ip)
         put(WAKE_REASON, s.wakeReason)
         put("app_version", s.appVersion)
+        for (e in SettingEntities.ALL) put(e.key, e.state(s.settings))
+        fun number(v: Number?): JsonElement = v?.let { JsonPrimitive(it) } ?: JsonNull
+        fun tenths(v: Double?): JsonElement = v?.let { JsonPrimitive(Math.round(it * 10) / 10.0) } ?: JsonNull
+        put(SCREEN_STATE, s.screenState)
+        put(BRIGHTNESS_NOW, s.brightnessNowPct)
+        put(SOUND_LEVEL, number(s.soundLevelDb?.let { Math.round(it) }))
+        put(MOTION_LEVEL, number(s.motionLevelPct))
+        put(BATTERY_STATE, s.batteryState)
+        put(POWER_SOURCE, s.powerSource)
+        put(BATTERY_HEALTH, s.batteryHealth)
+        put(BATTERY_VOLTAGE, s.batteryVolts?.let { JsonPrimitive(Math.round(it * 100) / 100.0) } ?: JsonNull)
+        put(WIFI_SIGNAL, number(s.wifiSignalDbm))
+        put(WIFI_SPEED, number(s.wifiLinkMbps))
+        put(MEMORY_FREE, s.memoryFreeMb)
+        put(STORAGE_FREE, tenths(s.storageFreeGb))
+        // Whole minutes, so the state only changes once a minute.
+        put(UPTIME, s.uptimeSec / 60 * 60)
+        put(APP_UPTIME, s.appUptimeSec / 60 * 60)
+        put(CAMERA_ACTIVE, onOff(s.cameraActive))
+        put(MICROPHONE_ACTIVE, onOff(s.microphoneActive))
+        put(AUDIO_PLAYING, onOff(s.audioPlaying))
+        put(ON_SCREEN, onOff(s.onScreen))
+        put(ORIENTATION, s.orientation)
+        put(TILT, number(s.tiltDeg?.let { Math.round(it) }))
+        put(NEAR, s.near?.let { JsonPrimitive(onOff(it)) } ?: JsonNull)
+        put(PRESSURE, tenths(s.pressureHpa))
+        put(AMBIENT_TEMPERATURE, tenths(s.ambientTempC))
+        put(HUMIDITY, number(s.humidityPct?.let { Math.round(it) }))
     }
 
     /**
@@ -285,6 +469,7 @@ object Discovery {
     /** What an MQTT message on a command topic means. */
     fun parseCommand(key: String, payload: String): Command {
         val p = payload.trim()
+        SettingEntities.find(key)?.let { return it.parse(payload) }
         return when (key) {
             in SWITCHES -> when (p.uppercase()) {
                 PAYLOAD_ON, "TRUE", "1" -> Command.Switch(key, true)

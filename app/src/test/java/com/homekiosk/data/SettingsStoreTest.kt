@@ -30,6 +30,23 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun `sensor settings survive a restart, and nothing listens until asked`() {
+        val context = RuntimeEnvironment.getApplication()
+        val store = SettingsStore(context)
+        assertEquals(false, store.settings.value.motionSensor)
+        assertEquals(false, store.settings.value.soundSensor)
+        assertEquals(false, store.settings.value.microphoneWanted)
+        assertEquals(true, store.settings.value.cameraSnapshots)
+        store.update { it.copy(motionSensor = true, soundSensor = true, cameraSnapshots = false, motionDetection = false) }
+        val again = SettingsStore(context).settings.value
+        assertEquals(true, again.motionSensor)
+        assertEquals(true, again.soundSensor)
+        assertEquals(false, again.cameraSnapshots)
+        assertEquals(true, again.cameraWanted) // sensing keeps the camera on without wake on movement
+        assertEquals(true, again.microphoneWanted)
+    }
+
+    @Test
     fun `values are clamped to their ranges`() {
         val s = KioskSettings(screenBrightness = 900, screensaverBrightness = -5, screenOffAfterSec = 1_000_000, mqttPort = 0, settingsPin = "12ab34", deviceId = " Office Tab! ").normalized()
         assertEquals(100, s.screenBrightness)

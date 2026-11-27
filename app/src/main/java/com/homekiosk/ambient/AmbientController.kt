@@ -48,6 +48,9 @@ class AmbientController(
     val camera = CameraWatcher(context, ::onCameraFrame)
     private val sound = SoundDetector(settings.value.soundThreshold)
     val microphone = SoundWatcher(context, ::onSoundLevel, ::onMicrophoneActive)
+    // What Home Assistant's Sound level and Movement sensors report: a few seconds, not one instant.
+    private val soundLevels = RollingWindow(SENSOR_WINDOW_MS)
+    private val motionLevels = RollingWindow(SENSOR_WINDOW_MS)
 
     private var lightSource = LightSource.NONE
     private val _ambient = MutableStateFlow(Ambient())
@@ -74,6 +77,20 @@ class AmbientController(
     }
 
     /**
+     * How loud the room was over the last seconds, in dB above digital silence (0 = silent, about 90 = as loud as the
+     * microphone can take). Not a calibrated sound pressure level: good for comparing and for thresholds. Null while
+     * the microphone is off.
+     */
+    @Synchronized
+    fun soundLevelDb(nowMs: Long = SystemClock.elapsedRealtime()): Double? =
+        if (!microphone.active) null else soundLevels.meanDb(nowMs)?.let { it - SoundDetector.MIN_DB }
+
+    /** The largest share of the camera's view that moved in the last seconds, 0-100 %. Null while the camera is off. */
+    @Synchronized
+    fun motionLevelPercent(nowMs: Long = SystemClock.elapsedRealtime()): Int? =
+        if (!camera.active) null else motionLevels.max(nowMs)?.let { (it * 100).roundToInt() }
+
+    /**
      * The detectors are updated under this object's monitor; the callbacks run outside it, because [onWake] takes
      * the screen controller's monitor, which in turn calls [lux] here (a lock-order inversion otherwise).
      */
@@ -97,6 +114,7 @@ class AmbientController(
         val moved = synchronized(this) {
             presence.thresholds = PresenceThresholds.of(settings.value.motionSensitivity) // applied live
             val moved = presence.process(frame.grid, frame.timeMs)
+            motionLevels.add(presence.level.toDouble(), frame.timeMs)
             _ambient.value = _ambient.value.copy(presenceLevel = presence.level, cameraActive = camera.active)
             moved
         }
@@ -112,6 +130,7 @@ class AmbientController(
         val candidate = synchronized(this) {
             sound.thresholdDb = settings.value.soundThreshold // applied live
             val candidate = sound.process(levelDb, timeMs)
+            soundLevels.add(if (levelDb.isNaN()) SoundDetector.MIN_DB else levelDb.coerceIn(SoundDetector.MIN_DB, 0.0), timeMs)
             val over = sound.overDb.roundToInt().coerceAtLeast(0)
             if (_ambient.value.soundOverDb != over) _ambient.value = _ambient.value.copy(soundOverDb = over)
             candidate
@@ -129,12 +148,14 @@ class AmbientController(
     /** Runs on the microphone thread. A restarted microphone learns the room's background anew. */
     private fun onMicrophoneActive(on: Boolean) = synchronized(this) {
         sound.reset()
+        soundLevels.clear()
         _ambient.value = _ambient.value.copy(micActive = on, soundOverDb = 0)
     }
 
     companion object {
         private const val SELF_CHANGE_GRACE_MS = 2500L
         private const val OWN_SOUND_GRACE_MS = 1000L
+        private const val SENSOR_WINDOW_MS = 10_000L
         /** A jump in room light of more than this many photographic stops counts as "the lights changed". */
         private const val LIGHT_CHANGE_STOPS = 1.5
 

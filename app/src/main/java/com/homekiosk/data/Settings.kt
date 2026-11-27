@@ -66,6 +66,16 @@ data class KioskSettings(
     val soundDetection: Boolean = false,
     /** How many dB above the room's background a sound has to be to wake the screen: lower = more sensitive. */
     val soundThreshold: Int = SOUND_THRESHOLD_DEFAULT,
+    // Sensors for Home Assistant
+    /** Keep the front camera watching for Home Assistant's Motion sensor, also while movement doesn't wake the screen. */
+    val motionSensor: Boolean = false,
+    /**
+     * Keep the microphone measuring for Home Assistant's Sound and Sound level sensors, also while sound doesn't wake
+     * the screen. Only loudness numbers are sent, never audio.
+     */
+    val soundSensor: Boolean = false,
+    /** Send a small front-camera picture to Home Assistant's Camera entity every 15 s while the camera is watching. */
+    val cameraSnapshots: Boolean = true,
     // Speech
     val speechSource: SpeechSource = SpeechSource.HOME_ASSISTANT,
     /** The tablet engine's package; empty = Google's when installed, else the system default. */
@@ -107,6 +117,12 @@ data class KioskSettings(
     /** The welcome page was dismissed by saving a start URL. */
     val setupDone: Boolean = false,
 ) {
+    /** The front camera should run: it wakes the screen or feeds Home Assistant's Motion sensor. */
+    val cameraWanted: Boolean get() = motionDetection || motionSensor
+
+    /** The microphone should measure loudness: it wakes the screen or feeds Home Assistant's sound sensors. */
+    val microphoneWanted: Boolean get() = soundDetection || soundSensor
+
     val effectiveDeviceName: String get() = deviceName.ifBlank { "${Build.MANUFACTURER} ${Build.MODEL}".trim() }
 
     /** Home Assistant's base URL: the setting, or the origin of the start page. Empty when neither is set. */
@@ -170,6 +186,9 @@ class SettingsStore(context: Context) {
             wakeOnLightChange = getBoolean(K_WAKE_ON_LIGHT, d.wakeOnLightChange),
             soundDetection = getBoolean(K_SOUND, d.soundDetection),
             soundThreshold = getInt(K_SOUND_THRESHOLD, d.soundThreshold),
+            motionSensor = getBoolean(K_MOTION_SENSOR, d.motionSensor),
+            soundSensor = getBoolean(K_SOUND_SENSOR, d.soundSensor),
+            cameraSnapshots = getBoolean(K_CAMERA_SNAPSHOTS, d.cameraSnapshots),
             speechSource = enum(getString(K_SPEECH_SOURCE, null), d.speechSource),
             tabletTtsEngine = getString(K_TABLET_TTS_ENGINE, d.tabletTtsEngine) ?: d.tabletTtsEngine,
             tabletTtsVoice = getString(K_TABLET_TTS_VOICE, d.tabletTtsVoice) ?: d.tabletTtsVoice,
@@ -208,6 +227,9 @@ class SettingsStore(context: Context) {
         putBoolean(K_WAKE_ON_LIGHT, s.wakeOnLightChange)
         putBoolean(K_SOUND, s.soundDetection)
         putInt(K_SOUND_THRESHOLD, s.soundThreshold)
+        putBoolean(K_MOTION_SENSOR, s.motionSensor)
+        putBoolean(K_SOUND_SENSOR, s.soundSensor)
+        putBoolean(K_CAMERA_SNAPSHOTS, s.cameraSnapshots)
         putString(K_SPEECH_SOURCE, s.speechSource.name)
         putString(K_TABLET_TTS_ENGINE, s.tabletTtsEngine)
         putString(K_TABLET_TTS_VOICE, s.tabletTtsVoice)
@@ -248,6 +270,9 @@ class SettingsStore(context: Context) {
         private const val K_WAKE_ON_LIGHT = "wakeOnLightChange"
         private const val K_SOUND = "soundDetection"
         private const val K_SOUND_THRESHOLD = "soundThresholdDb"
+        private const val K_MOTION_SENSOR = "motionSensor"
+        private const val K_SOUND_SENSOR = "soundSensor"
+        private const val K_CAMERA_SNAPSHOTS = "cameraSnapshots"
         private const val K_SPEECH_SOURCE = "speechSource"
         private const val K_TABLET_TTS_ENGINE = "tabletTtsEngine"
         private const val K_TABLET_TTS_VOICE = "tabletTtsVoice"

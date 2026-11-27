@@ -44,7 +44,7 @@ class CameraWatcher(private val context: Context, private val onFrame: (Frame) -
     @Volatile private var latest: Latest? = null
     private var lastFrameMs = 0L
 
-    var active = false
+    @Volatile var active = false
         private set
 
     @OptIn(ExperimentalCamera2Interop::class)
