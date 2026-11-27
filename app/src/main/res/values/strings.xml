@@ -3,4 +3,7 @@
     <string name="app_name">Home Kiosk</string>
     <string name="device_admin_description">Lets Home Kiosk turn the display off (the screen-off timer and the Screen switch in Home Assistant).</string>
     <string name="notification_channel_service">Kiosk service</string>
+    <string name="home_guard_label">Home Kiosk: return to the kiosk</string>
+    <string name="home_guard_summary">Opens Home Kiosk again when the Fire home screen shows.</string>
+    <string name="home_guard_description">In kiosk mode, Home Kiosk comes back whenever the tablet\'s home screen shows, and opens by itself after a restart. It only sees which app is in front and the Home button. It reads nothing on the screen and sends nothing anywhere.</string>
 </resources>

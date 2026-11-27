@@ -32,6 +32,11 @@
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
         <package android:name="com.google.android.tts" />
+        <!-- The tablet's home screens: the "return to the kiosk" service has to recognize them (kiosk/HomeGuard). -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
     </queries>
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -105,6 +110,22 @@
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
             </intent-filter>
         </receiver>
+
+        <!-- Return to the kiosk (Settings > Kiosk): Fire OS keeps its own home screen, so in kiosk mode this service
+             opens the app again whenever that home screen comes to the front, and after a restart. Switched on by
+             hand under the tablet's Settings > Accessibility. -->
+        <service
+            android:name=".kiosk.HomeGuardService"
+            android:exported="true"
+            android:label="@string/home_guard_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/home_guard" />
+        </service>
 
         <!-- Android's package installer reports the outcome of an update here. -->
         <receiver

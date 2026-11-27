@@ -92,6 +92,7 @@ fun SettingsScreen(
     val isAdmin = remember(tick) { kiosk.isDeviceAdmin }
     val isOwner = remember(tick) { kiosk.isDeviceOwner }
     val isDefaultHome = remember(tick) { kiosk.isDefaultHome }
+    val homeGuard = remember(tick) { kiosk.isHomeGuardEnabled }
     val overlayAllowed = remember(tick) { Settings.canDrawOverlays(context) }
     val installsAllowed = remember(tick) { graph.device.updater.canRequestInstalls }
 
@@ -354,14 +355,32 @@ fun SettingsScreen(
                 Section("Kiosk") {
                     SwitchRow(
                         "Kiosk mode",
-                        if (settings.kioskMode) (if (isDefaultHome) "This app is the home screen: it starts at boot and Home returns to it."
-                        else "Registered as a home screen, but not the default yet.")
-                        else "Register as the tablet's home screen (starts at boot, Home returns here, Back is off).",
+                        when {
+                            !settings.kioskMode -> "The tablet always comes back to this app: after a restart and when Home is pressed. Back is off."
+                            isDefaultHome -> "This app is the home screen: it starts at boot and Home returns to it."
+                            homeGuard -> "On: the app comes back whenever the tablet's home screen shows, and opens after a restart."
+                            else -> "On, but one more step is needed below before Home and a restart come back here."
+                        },
                         settings.kioskMode,
                     ) { v -> update { it.copy(kioskMode = v) } }
-                    if (settings.kioskMode && !isDefaultHome && !isOwner) {
-                        OutlinedButton(onClick = { open(kiosk.homeSettingsIntent()) }) { Text("Choose home app") }
-                        Hint("Fire OS has no home-app chooser: press Home once, pick Home Kiosk and Always. If no chooser appears, set the app up as device owner (below).")
+                    if (!isDefaultHome && !isOwner) {
+                        StatusRow(
+                            "Return to the kiosk",
+                            if (homeGuard) "Allowed. To stop it: Kiosk mode off, or switch it off in the tablet's Settings > Accessibility."
+                            else "Not allowed yet. Tap Allow, then Services (or Downloaded services) > Home Kiosk: return to the kiosk > on.",
+                        ) {
+                            if (!homeGuard) OutlinedButton(onClick = { open(kiosk.accessibilitySettingsIntent()) }) { Text("Allow") }
+                        }
+                        Hint(
+                            (if (kiosk.isFireOs) "Fire OS doesn't let any app replace its home screen, and there is no chooser for it. " else "") +
+                                "With this allowed, the tablet's own home screen may show for a moment (up to a few seconds after the Home button) " +
+                                "before the kiosk is back. The status bar and the recent-apps button still work; only device owner removes those. " +
+                                "It reads nothing on the screen, only which app is in front. Exit app (bottom of this page) lets you out until the app is opened again."
+                        )
+                        if (settings.kioskMode && !kiosk.isFireOs) {
+                            OutlinedButton(onClick = { open(kiosk.homeSettingsIntent()) }) { Text("Choose home app") }
+                            Hint("Or make this app the default home app in Android's settings; then the step above isn't needed.")
+                        }
                     }
                     StatusRow("Device admin", if (isAdmin) "Allowed: the screen can be turned off." else "Not allowed: the screen can only go dark.") {
                         if (isAdmin) TextButton(onClick = { kiosk.removeDeviceAdmin() }) { Text("Remove") }
@@ -370,7 +389,7 @@ fun SettingsScreen(
                     StatusRow(
                         "Device owner",
                         if (isOwner) "Yes: full kiosk lock (no status bar, home or recents), reboot from Home Assistant."
-                        else "No. For the full lock, on a tablet with no accounts: adb shell dpm set-device-owner com.homekiosk/.kiosk.KioskAdminReceiver",
+                        else "No, and it isn't needed. It can only be set from a computer (adb), on a tablet with no accounts, and adds the full lock.",
                     ) {}
                     StatusRow("Battery", "Keep Android from pausing the app and the Home Assistant link.") {
                         OutlinedButton(onClick = { open(kiosk.batteryOptimizationIntent()) }) { Text("Unrestricted") }
