@@ -6,6 +6,7 @@ import com.homekiosk.BuildConfig
 import com.homekiosk.data.KioskSettings
 import com.homekiosk.device.Device
 import com.homekiosk.device.DeviceFacts
+import com.homekiosk.power.PowerSaving
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -92,7 +93,9 @@ class MqttBridge(
                 device.stream.status.map { },
                 device.ambient.ambient.map { it.lux?.let { l -> (l / 5).roundToInt() } }.distinctUntilChanged().map { },
                 device.ambient.ambient.map { it.micActive }.distinctUntilChanged().map { },
-                flow { while (true) { emit(Unit); delay(STATE_TICK_MS) } },
+                device.power.state.map { it.reason }.distinctUntilChanged().map { },
+                // Once a minute instead of every ten seconds while power saving slows the reporting down.
+                flow { while (true) { emit(Unit); delay(PowerSaving.reportIntervalMs(settings.value, device.power.state.value.active)) } },
             ).debounce(300).collect { publishState(force = false) }
         }
         // The device name or the Home Assistant address changed: the discovery payload carries them.
@@ -131,7 +134,7 @@ class MqttBridge(
             while (true) {
                 delay(CAMERA_INTERVAL_MS)
                 // Pictures leave the tablet only while the Camera pictures setting is on.
-                if (settings.value.cameraSnapshots && client?.isConnected == true) device.camshotJpeg()?.let { jpeg -> topics?.let { publish(it.camera, jpeg, qos = 0, retained = false) } }
+                if (device.power.effective.value.cameraSnapshots && client?.isConnected == true) device.camshotJpeg()?.let { jpeg -> topics?.let { publish(it.camera, jpeg, qos = 0, retained = false) } }
             }
         }
     }
@@ -388,7 +391,6 @@ class MqttBridge(
 
     companion object {
         private const val TAG = "MqttBridge"
-        private const val STATE_TICK_MS = 10_000L
         private const val MOTION_THROTTLE_MS = 2_000L
         private const val CAMERA_INTERVAL_MS = 15_000L
         private const val RETRY_MS = 15_000L

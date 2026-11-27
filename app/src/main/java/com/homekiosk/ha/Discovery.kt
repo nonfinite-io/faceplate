@@ -1,6 +1,7 @@
 package com.homekiosk.ha
 
 import com.homekiosk.data.KioskSettings
+import com.homekiosk.power.PowerSaving
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -72,6 +73,8 @@ data class KioskSnapshot(
     val streamState: String = Discovery.STREAM_STATES.first(),
     /** How many players are watching the camera stream. */
     val streamViewers: Int = 0,
+    /** Why power saving is active: one of [PowerSaving.REASONS], "off" while it isn't. */
+    val powerSavingReason: String = PowerSaving.REASON_OFF,
 )
 
 /** A command Home Assistant sent (an entity was operated). */
@@ -159,7 +162,9 @@ object Discovery {
     const val STREAM_STATUS = "stream_status"
     const val STREAM_VIEWERS = "stream_viewers"
     /** The keys of `StreamState`, in its order. */
-    val STREAM_STATES = listOf("off", "needs_login", "needs_camera", "starting", "ready", "streaming", "error")
+    val STREAM_STATES = listOf("off", "paused", "needs_login", "needs_camera", "starting", "ready", "streaming", "error")
+    const val POWER_SAVING_ACTIVE = "power_saving_active"
+    const val POWER_SAVING_REASON = "power_saving_reason"
 
     const val SCREEN_AWAKE = "awake"
     const val SCREEN_SCREENSAVER = "screensaver"
@@ -397,6 +402,11 @@ object Discovery {
             component(STREAM_STATUS, "sensor", "Camera stream status") { state(STREAM_STATUS); oneOf(STREAM_STATES); icon("mdi:cctv"); diagnostic() }
             component(STREAM_VIEWERS, "sensor", "Camera stream viewers") { state(STREAM_VIEWERS); measurement(null, "viewers", 0); icon("mdi:account-eye"); diagnostic() }
 
+            // Power saving: its switch, triggers and parts are among the settings above. Active is what automations
+            // want; the reason says which trigger it was.
+            component(POWER_SAVING_ACTIVE, "binary_sensor", "Power saving active") { onOff(POWER_SAVING_ACTIVE, null); icon("mdi:leaf") }
+            component(POWER_SAVING_REASON, "sensor", "Power saving reason") { state(POWER_SAVING_REASON); oneOf(PowerSaving.REASONS); icon("mdi:leaf"); diagnostic() }
+
             // Hardware only some tablets have: announced when this one has it, never created otherwise.
             if (TILT in info.sensors) component(TILT, "sensor", "Tilt") { state(TILT); measurement(null, "°", 0); icon("mdi:angle-acute"); diagnostic() }
             if (MOVED in info.sensors) component(MOVED, "binary_sensor", "Tablet moved") {
@@ -474,6 +484,8 @@ object Discovery {
         put(HUMIDITY, number(s.humidityPct?.let { Math.round(it) }))
         put(STREAM_STATUS, s.streamState)
         put(STREAM_VIEWERS, s.streamViewers)
+        put(POWER_SAVING_ACTIVE, onOff(s.powerSavingReason != PowerSaving.REASON_OFF))
+        put(POWER_SAVING_REASON, s.powerSavingReason)
     }
 
     /**

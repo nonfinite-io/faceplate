@@ -31,6 +31,8 @@ class DeviceFacts(private val context: Context) {
         val health: String,
         /** Null when the tablet doesn't report it. */
         val volts: Double?,
+        /** False when the tablet didn't report a level ([level] is 0 then). */
+        val levelKnown: Boolean = true,
     )
 
     fun battery(): Battery {
@@ -50,6 +52,7 @@ class DeviceFacts(private val context: Context) {
             source = powerSource(pluggedType),
             health = batteryHealth(health),
             volts = if (milliVolts > 0) milliVolts / 1000.0 else null,
+            levelKnown = level >= 0 && scale > 0,
         )
     }
 

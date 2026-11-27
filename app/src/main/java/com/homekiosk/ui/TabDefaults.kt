@@ -25,6 +25,7 @@ internal object TabDefaults {
         SettingsTab.SCREEN -> "Brightness, the screensaver and the screen-off timer go back to how the app came."
         SettingsTab.WAKE -> "The wake switches, their thresholds and the sensors for Home Assistant go back to how the app came. Permissions stay."
         SettingsTab.CAMERA_STREAM -> "The stream goes off and its picture, sound and ports go back to how the app came. The user name and password stay."
+        SettingsTab.POWER -> "Power saving goes off, and its schedule, battery triggers and what it turns down go back to how the app came."
         SettingsTab.SPEECH -> "The engine, voice, language, speed and pitch go back to how the app came: a Home Assistant engine has to be chosen again."
         SettingsTab.KIOSK -> "Kiosk mode goes off, and the settings open with ${KioskSettings.SETTINGS_TAPS_DEFAULT} taps in the top-left corner again. The PIN and the permissions stay."
         SettingsTab.UPDATES -> "Updates come from the Home Kiosk integration in Home Assistant again."
@@ -79,6 +80,22 @@ internal object TabDefaults {
                 streamAudio = d.streamAudio,
                 streamHttpPort = d.streamHttpPort,
                 streamOnvif = d.streamOnvif,
+            )
+            SettingsTab.POWER -> s.copy(
+                powerSaving = d.powerSaving,
+                powerSaveSchedule = d.powerSaveSchedule,
+                powerSaveStartMin = d.powerSaveStartMin,
+                powerSaveEndMin = d.powerSaveEndMin,
+                powerSaveOnBattery = d.powerSaveOnBattery,
+                powerSaveLowBattery = d.powerSaveLowBattery,
+                powerSaveBatteryLevel = d.powerSaveBatteryLevel,
+                powerSaveScreen = d.powerSaveScreen,
+                powerSaveBrightness = d.powerSaveBrightness,
+                powerSaveScreenOffSec = d.powerSaveScreenOffSec,
+                powerSaveStream = d.powerSaveStream,
+                powerSaveMotion = d.powerSaveMotion,
+                powerSaveSound = d.powerSaveSound,
+                powerSaveReporting = d.powerSaveReporting,
             )
             SettingsTab.SPEECH -> s.copy(
                 speechSource = d.speechSource,

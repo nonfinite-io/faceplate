@@ -15,6 +15,8 @@ import com.homekiosk.ha.Discovery
 import com.homekiosk.ha.HaClient
 import com.homekiosk.ha.KioskSnapshot
 import com.homekiosk.kiosk.Kiosk
+import com.homekiosk.power.PowerSaver
+import com.homekiosk.power.PowerSaving
 import com.homekiosk.screen.ScreenController
 import com.homekiosk.screen.ScreenPhase
 import com.homekiosk.service.StreamService
@@ -75,16 +77,21 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
     private val _sound = MutableSharedFlow<Long>(extraBufferCapacity = 8)
     /** Emits (elapsed-realtime ms) whenever the microphone hears a sound that stands out from the room's background. */
     val sound: SharedFlow<Long> = _sound.asSharedFlow()
+    /**
+     * Power saving. What costs power (the screen, the detectors, the camera stream, the reporting) follows
+     * [PowerSaver.effective] instead of the stored settings; the settings page and Home Assistant show the stored ones.
+     */
+    val power = PowerSaver(scope, settings.settings, battery = { facts.battery().let { b -> b.level.takeIf { b.levelKnown } to b.plugged } })
     val ambient: AmbientController = AmbientController(
-        context, settings.settings,
+        context, power.effective,
         onWake = { reason -> screen.wake(reason) },
         // Home Assistant's sensors only hear of it while they are switched on; a recorder's trigger events always do.
         onMotion = {
-            if (settings.settings.value.cameraWanted) _motion.tryEmit(it)
+            if (power.effective.value.cameraWanted) _motion.tryEmit(it)
             stream.motionSeen()
         },
         onSound = {
-            if (settings.settings.value.microphoneWanted) _sound.tryEmit(it)
+            if (power.effective.value.microphoneWanted) _sound.tryEmit(it)
             stream.soundHeard()
         },
         ownSound = { sounds.isAudible },
@@ -95,12 +102,12 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
     /** The hardware sensors Home Assistant gets; the service starts and stops them with the MQTT link. */
     val sensors = SensorHub(context, onMoved = { _moved.tryEmit(it) }, onChange = { touch() })
     /** The tablet as a network camera for a video recorder; runs inside [StreamService] while it is switched on. */
-    val stream = CameraStream(context, settings.settings, ambient)
+    val stream = CameraStream(context, power.effective, ambient)
     private val _cameraPermission = MutableStateFlow(Permissions.granted(context, Manifest.permission.CAMERA))
     private val _microphonePermission = MutableStateFlow(Permissions.granted(context, Manifest.permission.RECORD_AUDIO))
     /** The microphone permission as last seen; the activity calls [refreshPermissions] when it may have changed. */
     val microphonePermission: StateFlow<Boolean> = _microphonePermission.asStateFlow()
-    val screen: ScreenController = ScreenController(context, scope, settings.settings, kiosk, ambient)
+    val screen: ScreenController = ScreenController(context, scope, power.effective, kiosk, ambient)
 
     private val _currentUrl = MutableStateFlow("")
     val currentUrl: StateFlow<String> = _currentUrl.asStateFlow()
@@ -132,7 +139,7 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
         // display off, which is when a sound is the only thing left that can wake it without a touch.
         scope.launch {
             // While the camera stream carries sound it has the microphone and measures the loudness itself.
-            combine(settings.settings.map { it.microphoneWanted to (it.streamReady && it.streamAudio) }, _microphonePermission, _cameraPermission) { (wanted, streamSound), allowed, camera ->
+            combine(power.effective.map { it.microphoneWanted to (it.streamReady && it.streamAudio) }, _microphonePermission, _cameraPermission) { (wanted, streamSound), allowed, camera ->
                 wanted && allowed && !(streamSound && camera)
             }
                 .distinctUntilChanged()
@@ -141,11 +148,20 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
         // The camera stream follows its switch: it needs its login and the camera permission, and every change to its
         // settings (or to the microphone permission) goes to the service, which restarts what changed.
         scope.launch {
-            combine(settings.settings.map { Triple(it.streamEnabled, it.streamReady, StreamConfig.of(it)) }.distinctUntilChanged(), _cameraPermission, _microphonePermission) { s, camera, _ -> s to camera }
+            // A stream that is switched on but paused by power saving says so instead of "off".
+            val wanted = power.state.map {
+                val off = when {
+                    it.effective.streamEnabled -> null
+                    it.streamPaused -> StreamState.PAUSED
+                    else -> StreamState.OFF
+                }
+                Triple(off, it.effective.streamReady, StreamConfig.of(it.effective))
+            }.distinctUntilChanged()
+            combine(wanted, _cameraPermission, _microphonePermission) { s, camera, _ -> s to camera }
                 .collect { (s, camera) ->
-                    val (enabled, ready, _) = s
+                    val (off, ready, _) = s
                     val idle = when {
-                        !enabled -> StreamState.OFF
+                        off != null -> off
                         !ready -> StreamState.NEEDS_LOGIN
                         !camera -> StreamState.NEEDS_CAMERA
                         else -> null
@@ -172,7 +188,7 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
      * it was started while the app was visible, so a stream service started at boot is started once more from here.
      */
     fun onKioskVisible() {
-        if (settings.settings.value.streamReady && _cameraPermission.value) StreamService.start(context)
+        if (power.effective.value.streamReady && _cameraPermission.value) StreamService.start(context)
     }
 
     fun attach(h: KioskHost) {
@@ -258,6 +274,7 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
             humidityPct = sensors.humidityPercent,
             streamState = stream.status.value.state.key,
             streamViewers = stream.status.value.viewers,
+            powerSavingReason = power.state.value.reason?.key ?: PowerSaving.REASON_OFF,
         )
     }
 

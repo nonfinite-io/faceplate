@@ -72,6 +72,9 @@ import com.homekiosk.data.StreamLens
 import com.homekiosk.data.StreamResolution
 import com.homekiosk.ha.MqttStatus
 import com.homekiosk.ha.TtsEngine
+import com.homekiosk.power.PowerSaver
+import com.homekiosk.power.PowerSaving
+import com.homekiosk.power.PowerSavingReason
 import com.homekiosk.stream.RtspServer
 import com.homekiosk.stream.StreamAddresses
 import com.homekiosk.stream.StreamState
@@ -88,6 +91,7 @@ internal enum class SettingsTab(val label: String) {
     SCREEN("Screen"),
     WAKE("Wake & sensors"),
     CAMERA_STREAM("Camera stream"),
+    POWER("Power saving"),
     HOME_ASSISTANT("Home Assistant"),
     SPEECH("Speech"),
     KIOSK("Kiosk"),
@@ -120,6 +124,7 @@ fun SettingsScreen(
     val tabletTts by graph.device.sounds.tabletTts.collectAsStateWithLifecycle()
     val appUpdate by graph.device.updater.state.collectAsStateWithLifecycle()
     val stream by graph.device.stream.status.collectAsStateWithLifecycle()
+    val power by graph.device.power.state.collectAsStateWithLifecycle()
     val kiosk = graph.kiosk
     val focusManager = LocalFocusManager.current
     var tab by rememberSaveable { mutableStateOf(SettingsTab.DASHBOARD) }
@@ -138,6 +143,7 @@ fun SettingsScreen(
     var batteryNoPage by remember { mutableStateOf(false) }
     val installsAllowed = remember(tick) { graph.device.updater.canRequestInstalls }
     val ipAddress = remember(tick) { graph.device.ipAddress() }
+    val clockMinute = remember(tick) { PowerSaver.localMinuteOfDay() }
     var copied by remember { mutableStateOf("") }
     fun copy(text: String) {
         context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Home Kiosk", text))
@@ -446,6 +452,105 @@ fun SettingsScreen(
                                     }
                                 }
 
+                                SettingsTab.POWER -> {
+                                    Section("Power saving") {
+                                        val reason = power.reason
+                                        SwitchRow(
+                                            "Power saving",
+                                            when {
+                                                reason == null -> "Off. Nothing is turned down right now."
+                                                reason == PowerSavingReason.SWITCH -> "On until this is switched off."
+                                                else -> "On right now because ${reason.label}."
+                                            },
+                                            settings.powerSaving,
+                                        ) { v -> update { it.copy(powerSaving = v) } }
+                                        Hint(
+                                            "While power saving is on, the parts chosen under \"What it turns down\" run lower and everything else works as usual. " +
+                                                "No setting is changed: when it ends, the tablet is back to how it is set up. Home Assistant has this switch too, " +
+                                                "so an automation can start and stop it."
+                                        )
+                                    }
+
+                                    Section("Also switch on by itself") {
+                                        SwitchRow(
+                                            "On a schedule",
+                                            "Every day from ${PowerSaving.formatTime(settings.powerSaveStartMin)} to ${PowerSaving.formatTime(settings.powerSaveEndMin)}" +
+                                                (if (settings.powerSaveEndMin < settings.powerSaveStartMin) " the next morning" else "") +
+                                                ", by the tablet's clock (now ${PowerSaving.formatTime(clockMinute)}).",
+                                            settings.powerSaveSchedule,
+                                        ) { v -> update { it.copy(powerSaveSchedule = v) } }
+                                        SliderRow(
+                                            "Starts at", PowerSaving.formatTime(settings.powerSaveStartMin),
+                                            settings.powerSaveStartMin / QUARTER_HOUR_MAX, enabled = settings.powerSaveSchedule, steps = QUARTER_HOURS - 2,
+                                        ) { v -> update { it.copy(powerSaveStartMin = quarterHour(v)) } }
+                                        SliderRow(
+                                            "Ends at", PowerSaving.formatTime(settings.powerSaveEndMin),
+                                            settings.powerSaveEndMin / QUARTER_HOUR_MAX, enabled = settings.powerSaveSchedule, steps = QUARTER_HOURS - 2,
+                                        ) { v -> update { it.copy(powerSaveEndMin = quarterHour(v)) } }
+                                        if (settings.powerSaveSchedule && settings.powerSaveStartMin == settings.powerSaveEndMin) {
+                                            Hint("The schedule starts and ends at the same time, so it never runs.")
+                                        }
+                                        SwitchRow(
+                                            "While on battery",
+                                            "Whenever the tablet is off its charger, a power cut included.",
+                                            settings.powerSaveOnBattery,
+                                        ) { v -> update { it.copy(powerSaveOnBattery = v) } }
+                                        SwitchRow(
+                                            "When the battery is low",
+                                            "At ${settings.powerSaveBatteryLevel} % or less, on the charger or not.",
+                                            settings.powerSaveLowBattery,
+                                        ) { v -> update { it.copy(powerSaveLowBattery = v) } }
+                                        SliderRow(
+                                            "Low battery level", "${settings.powerSaveBatteryLevel} %",
+                                            (settings.powerSaveBatteryLevel - KioskSettings.POWER_SAVE_BATTERY_MIN).toFloat() / BATTERY_LEVEL_SPAN,
+                                            enabled = settings.powerSaveLowBattery, steps = BATTERY_LEVEL_SPAN / 5 - 1,
+                                        ) { v -> update { it.copy(powerSaveBatteryLevel = KioskSettings.POWER_SAVE_BATTERY_MIN + (v * BATTERY_LEVEL_SPAN / 5).roundToInt() * 5) } }
+                                    }
+
+                                    Section("What it turns down") {
+                                        SwitchRow(
+                                            "Dim the screen and switch it off sooner",
+                                            "Brightness is capped and the screen goes off after a short time without a touch.",
+                                            settings.powerSaveScreen,
+                                        ) { v -> update { it.copy(powerSaveScreen = v) } }
+                                        SliderRow("Brightness at most", "${settings.powerSaveBrightness} %", settings.powerSaveBrightness / 100f, enabled = settings.powerSaveScreen) { v ->
+                                            update { it.copy(powerSaveBrightness = (v * 100).roundToInt()) }
+                                        }
+                                        ChoiceRow(
+                                            "Screen off after",
+                                            (POWER_SCREEN_OFF_CHOICES + settings.powerSaveScreenOffSec).distinct().sorted(),
+                                            settings.powerSaveScreenOffSec, ::timerLabel,
+                                        ) { v -> update { it.copy(powerSaveScreenOffSec = v) } }
+                                        SwitchRow(
+                                            "Pause the camera stream",
+                                            when {
+                                                !settings.streamEnabled -> "The camera stream is switched off anyway."
+                                                else -> "The biggest saving: the stream keeps the camera, the processor and Wi-Fi busy day and night. A recorder sees the camera as offline meanwhile."
+                                            },
+                                            settings.powerSaveStream,
+                                        ) { v -> update { it.copy(powerSaveStream = v) } }
+                                        SwitchRow(
+                                            "Pause movement detection",
+                                            "The front camera stops watching: walking up no longer wakes the screen (a touch does), and Home Assistant's Motion sensor rests.",
+                                            settings.powerSaveMotion,
+                                        ) { v -> update { it.copy(powerSaveMotion = v) } }
+                                        SwitchRow(
+                                            "Pause sound detection",
+                                            "The microphone stops measuring: a sound no longer wakes the screen, and Home Assistant's Sound sensors rest.",
+                                            settings.powerSaveSound,
+                                        ) { v -> update { it.copy(powerSaveSound = v) } }
+                                        SwitchRow(
+                                            "Report to Home Assistant less often",
+                                            "Readings such as the battery go out once a minute instead of every 10 seconds, and the camera pictures stop. Switches and commands stay instant.",
+                                            settings.powerSaveReporting,
+                                        ) { v -> update { it.copy(powerSaveReporting = v) } }
+                                        Hint(
+                                            "Not possible from an app on this tablet: stopping the charge at a set level, Android's own battery saver, and slowing the " +
+                                                "processor. A smart plug on the charger that Home Assistant switches from the Battery sensor is the way to limit charging."
+                                        )
+                                    }
+                                }
+
                                 SettingsTab.HOME_ASSISTANT -> {
                                     Section("Home Assistant") {
                                         TextRow("Home Assistant address", settings.haUrl, KeyboardType.Uri, placeholder = KioskSettings.originOf(settings.startUrl).ifBlank { "http://homeassistant.local:8123" }) { v ->
@@ -732,6 +837,14 @@ fun SettingsScreen(
 }
 
 private val TIMER_CHOICES = listOf(0, 30, 60, 120, 300, 600, 1200, 1800, 3600)
+private val POWER_SCREEN_OFF_CHOICES = listOf(10, 30, 60, 120, 300)
+/** The schedule's sliders move in quarter hours: 96 stops from 0:00 to 23:45. */
+private const val QUARTER_HOURS = 96
+private const val QUARTER_HOUR_MAX = (QUARTER_HOURS - 1) * 15f
+private const val BATTERY_LEVEL_SPAN = KioskSettings.POWER_SAVE_BATTERY_MAX - KioskSettings.POWER_SAVE_BATTERY_MIN
+
+private fun quarterHour(slider: Float): Int = (slider * (QUARTER_HOURS - 1)).roundToInt().coerceIn(0, QUARTER_HOURS - 1) * 15
+
 private val STREAM_FPS_CHOICES = listOf(5, 10, 15, 20, 25, 30)
 private val STREAM_BITRATE_CHOICES = listOf(500, 1000, 1500, 2000, 3000, 4000, 6000)
 
@@ -744,6 +857,7 @@ internal fun streamStatusText(s: StreamStatus): String {
     val note = if (s.detail.isNotEmpty()) " ${s.detail}." else ""
     return when (s.state) {
         StreamState.OFF -> "Off."
+        StreamState.PAUSED -> "Paused by power saving. It comes back by itself when power saving ends (Power saving tab)."
         StreamState.NEEDS_LOGIN -> "Waiting for a user name and a password below: the stream starts once both are set."
         StreamState.NEEDS_CAMERA -> "Needs the camera permission."
         StreamState.STARTING -> "Starting the camera…"

@@ -71,6 +71,20 @@ class TabDefaultsTest {
         streamAudio = false,
         streamHttpPort = 9001,
         streamOnvif = false,
+        powerSaving = true,
+        powerSaveSchedule = true,
+        powerSaveStartMin = 22 * 60,
+        powerSaveEndMin = 7 * 60,
+        powerSaveOnBattery = true,
+        powerSaveLowBattery = true,
+        powerSaveBatteryLevel = 50,
+        powerSaveScreen = false,
+        powerSaveBrightness = 5,
+        powerSaveScreenOffSec = 120,
+        powerSaveStream = false,
+        powerSaveMotion = false,
+        powerSaveSound = false,
+        powerSaveReporting = false,
     )
 
     @Test
@@ -99,7 +113,7 @@ class TabDefaultsTest {
         // Loading the defaults of every tab but one leaves that tab's settings alone, and the reverse.
         val tabs = SettingsTab.entries.filter { TabDefaults.apply(it, changed) != changed }
         assertEquals(
-            listOf(SettingsTab.SCREEN, SettingsTab.WAKE, SettingsTab.CAMERA_STREAM, SettingsTab.SPEECH, SettingsTab.KIOSK, SettingsTab.UPDATES),
+            listOf(SettingsTab.SCREEN, SettingsTab.WAKE, SettingsTab.CAMERA_STREAM, SettingsTab.POWER, SettingsTab.SPEECH, SettingsTab.KIOSK, SettingsTab.UPDATES),
             tabs,
         )
         tabs.forEach { tab ->

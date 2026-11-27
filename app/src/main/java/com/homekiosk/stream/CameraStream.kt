@@ -24,6 +24,8 @@ import kotlin.concurrent.withLock
 /** Where the camera stream stands, for the settings page and Home Assistant. */
 enum class StreamState(val key: String, val label: String) {
     OFF("off", "Off"),
+    /** Switched on, but power saving is holding it back for now. */
+    PAUSED("paused", "Paused by power saving"),
     NEEDS_LOGIN("needs_login", "Needs a user name and password"),
     NEEDS_CAMERA("needs_camera", "Needs the camera permission"),
     STARTING("starting", "Starting"),

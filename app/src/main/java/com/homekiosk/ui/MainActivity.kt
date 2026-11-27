@@ -123,11 +123,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        // Front camera: only while wake on movement or motion sensing is on (and permitted). While the camera stream
+        // Front camera: only while wake on movement or motion sensing is on (and permitted, and not paused by power
+        // saving, which is why this follows the effective settings). While the camera stream
         // runs it has the camera and feeds the movement detector itself.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                combine(graph.settings.settings.map { it.cameraWanted && !it.streamReady }, cameraPermission) { on, allowed -> on && allowed }
+                combine(device.power.effective.map { it.cameraWanted && !it.streamReady }, cameraPermission) { on, allowed -> on && allowed }
                     .distinctUntilChanged().collect { on ->
                         if (on) device.ambient.camera.bind(this@MainActivity) else device.ambient.camera.unbind()
                     }
