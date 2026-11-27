@@ -255,10 +255,11 @@ private fun PinDialog(onDismiss: () -> Unit, onPin: (String) -> Unit) {
 private fun WelcomeScreen(graph: Graph) {
     val settings by graph.settings.settings.collectAsStateWithLifecycle()
     var url by remember { mutableStateOf("http://homeassistant.local:8123/") }
-    // Seeded from the settings and re-seeded when they change elsewhere (the settings page can be open on top).
-    var token by remember(settings.haToken) { mutableStateOf(settings.haToken) }
+    // The user is seeded from the settings and re-seeded when they change elsewhere (the settings page can be open on
+    // top). The token and password are not: a saved secret never comes back to the screen, and an empty field keeps it.
+    var token by remember(settings.haToken) { mutableStateOf("") }
     var mqttUser by remember(settings.mqttUser) { mutableStateOf(settings.mqttUser) }
-    var mqttPassword by remember(settings.mqttPassword) { mutableStateOf(settings.mqttPassword) }
+    var mqttPassword by remember(settings.mqttPassword) { mutableStateOf("") }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
         Card(Modifier.widthIn(max = 600.dp).padding(24.dp)) {
             Column(Modifier.padding(28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -276,6 +277,7 @@ private fun WelcomeScreen(graph: Graph) {
                 )
                 OutlinedTextField(
                     value = token, onValueChange = { token = it }, label = { Text("Home Assistant access token (optional: speech via a Home Assistant engine)") },
+                    placeholder = if (settings.haToken.isNotEmpty()) ({ Text("Saved. Type a new one to replace it.") }) else null,
                     singleLine = true, modifier = Modifier.fillMaxWidth(), visualTransformation = PasswordVisualTransformation(),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -284,6 +286,7 @@ private fun WelcomeScreen(graph: Graph) {
                     )
                     OutlinedTextField(
                         value = mqttPassword, onValueChange = { mqttPassword = it }, label = { Text("MQTT password") }, singleLine = true,
+                        placeholder = if (settings.mqttPassword.isNotEmpty()) ({ Text("Saved") }) else null,
                         modifier = Modifier.weight(1f), visualTransformation = PasswordVisualTransformation(),
                     )
                 }
@@ -299,7 +302,8 @@ private fun WelcomeScreen(graph: Graph) {
                                 startUrl = url,
                                 // Pin the Home Assistant address to the dashboard's origin unless one was set already.
                                 haUrl = it.haUrl.ifBlank { KioskSettings.originOf(url) },
-                                haToken = token, mqttUser = mqttUser, mqttPassword = mqttPassword, setupDone = true,
+                                haToken = token.ifEmpty { it.haToken }, mqttUser = mqttUser,
+                                mqttPassword = mqttPassword.ifEmpty { it.mqttPassword }, setupDone = true,
                             )
                         }
                         graph.device.loadStartUrl() // the web view may still show the previous page
