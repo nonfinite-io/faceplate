@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -69,6 +70,9 @@ fun KioskRoot(
     val openSettings by device.openSettings.collectAsStateWithLifecycle()
     val loadError by web.error.collectAsStateWithLifecycle()
     var pinAsked by remember { mutableStateOf(false) }
+    // The settings page stepped aside so the spot for the hidden taps can be chosen on the dashboard itself.
+    var pickingTapSpot by remember { mutableStateOf(false) }
+    LaunchedEffect(openSettings) { if (!openSettings) pickingTapSpot = false }
     // Whether a PIN is asked is decided when the page opens: setting one from inside the page must not relock it.
     val pinRequired = remember(openSettings) { openSettings && settings.settingsPin.isNotEmpty() }
     BackHandler(enabled = openSettings) {
@@ -108,15 +112,31 @@ fun KioskRoot(
                     onPin = { if (it.take(8) == settings.settingsPin) pinAsked = true },
                 )
             } else {
-                SettingsScreen(
-                    graph = graph,
-                    cameraPermission = cameraPermission,
-                    onRequestCamera = onRequestCamera,
-                    microphonePermission = microphonePermission,
-                    onRequestMicrophone = onRequestMicrophone,
-                    onClose = { device.openSettings.value = false; pinAsked = false },
-                    onExit = onExit,
-                )
+                // Hidden, not removed, while the spot is chosen: the page keeps its tab and what was typed.
+                Box(Modifier.fillMaxSize().alpha(if (pickingTapSpot) 0f else 1f)) {
+                    SettingsScreen(
+                        graph = graph,
+                        cameraPermission = cameraPermission,
+                        onRequestCamera = onRequestCamera,
+                        microphonePermission = microphonePermission,
+                        onRequestMicrophone = onRequestMicrophone,
+                        onPickTapSpot = { pickingTapSpot = true },
+                        onClose = { device.openSettings.value = false; pinAsked = false },
+                        onExit = onExit,
+                    )
+                }
+                if (pickingTapSpot) {
+                    TapSpotPicker(
+                        startX = settings.settingsTapX,
+                        startY = settings.settingsTapY,
+                        taps = settings.settingsTaps,
+                        onSave = { x, y ->
+                            graph.settings.update { it.copy(settingsTapX = x, settingsTapY = y) }
+                            pickingTapSpot = false
+                        },
+                        onCancel = { pickingTapSpot = false },
+                    )
+                }
             }
         }
     }
@@ -292,7 +312,7 @@ private fun WelcomeScreen(graph: Graph) {
                 }
                 Text(
                     "The broker is assumed to run on the Home Assistant host (the Mosquitto add-on); change that and everything else " +
-                        "later with five quick taps in the top-left corner. Device id ${settings.deviceId}.",
+                        "later with five quick taps in the top-left corner (the place and the number of taps can be changed there). Device id ${settings.deviceId}.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Start,
                 )
                 Button(

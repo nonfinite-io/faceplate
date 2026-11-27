@@ -300,6 +300,11 @@ class DiscoveryTest {
         assertEquals("Kitchen tablet", send("device_name", "Kitchen tablet")!!.deviceName)
         assertEquals("tts.google_en_com", send("tts_engine", "tts.google_en_com")!!.ttsEngine)
         assertNull(send("ha_url", "homeassistant"))
+        assertEquals(0.5f, send("settings_tap_x", "50")!!.settingsTapX, 0.0001f)
+        assertEquals(1f, send("settings_tap_y", "250")!!.settingsTapY, 0.0001f) // clamped to the entity's range
+        assertEquals(2, send("settings_taps", "2")!!.settingsTaps)
+        assertEquals(KioskSettings.SETTINGS_TAPS_MAX, send("settings_taps", "99")!!.settingsTaps)
+        assertNull(send("settings_taps", "two"))
     }
 
     @Test

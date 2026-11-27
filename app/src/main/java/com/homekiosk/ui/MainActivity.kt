@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
     private val device get() = graph.device
     private lateinit var web: KioskWebView
     private val cameraPermission = MutableStateFlow(false)
-    private val cornerTaps = CornerTapDetector()
+    private val settingsTaps = SettingsTapDetector()
     /** The microphone was asked for since wake on sound was last switched on: one question per switching on. */
     private var microphoneAsked = false
     private var swallowingGesture = false
@@ -209,14 +209,16 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * A tap on a dark / screensaver screen only wakes it; it isn't passed on to the page. Five taps in the top-left
-     * corner open the settings (also from maintenance mode, which otherwise ignores touches).
+     * A tap on a dark / screensaver screen only wakes it; it isn't passed on to the page. The hidden taps (a few on
+     * the spot from the settings, or ten in the top-left corner) open the settings, also from maintenance mode, which
+     * otherwise ignores touches.
      */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
             val awake = device.screen.state.value.phase == ScreenPhase.AWAKE
             val root = window.decorView
-            if (cornerTaps.tap(ev.x, ev.y, root.width, root.height, SystemClock.elapsedRealtime())) {
+            val s = graph.settings.settings.value
+            if (settingsTaps.tap(ev.x, ev.y, root.width, root.height, SystemClock.elapsedRealtime(), s.settingsTapX, s.settingsTapY, s.settingsTaps)) {
                 device.openSettings.value = true
             }
             swallowingGesture = !awake || (device.maintenanceMode.value && !device.openSettings.value)
