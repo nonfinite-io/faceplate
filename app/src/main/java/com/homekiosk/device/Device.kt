@@ -102,7 +102,7 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
     /** Maintenance mode: the page is shown but touches are ignored. */
     private val _maintenanceMode = MutableStateFlow(false)
     val maintenanceMode: StateFlow<Boolean> = _maintenanceMode.asStateFlow()
-    /** Settings opened by the corner gesture. */
+    /** Settings opened by the hidden taps. */
     val openSettings = MutableStateFlow(false)
     private val _lastSpeech = MutableStateFlow<SpeechResult?>(null)
     val lastSpeech: StateFlow<SpeechResult?> = _lastSpeech.asStateFlow()

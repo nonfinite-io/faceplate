@@ -157,4 +157,23 @@ class SettingsStoreTest {
         }
         assertEquals(false, store.stored().containsKey("unknownSetting"))
     }
+
+    @Test
+    fun `the settings tap spot and tap count survive a restart and stay in range`() {
+        val context = RuntimeEnvironment.getApplication()
+        val store = SettingsStore(context)
+        assertEquals(0f, store.settings.value.settingsTapX) // the top-left corner, five taps, as it always was
+        assertEquals(0f, store.settings.value.settingsTapY)
+        assertEquals(5, store.settings.value.settingsTaps)
+        store.update { it.copy(settingsTapX = 0.8f, settingsTapY = 0.25f, settingsTaps = 2) }
+        val again = SettingsStore(context).settings.value
+        assertEquals(0.8f, again.settingsTapX)
+        assertEquals(0.25f, again.settingsTapY)
+        assertEquals(2, again.settingsTaps)
+        val odd = KioskSettings(settingsTapX = Float.NaN, settingsTapY = 7f, settingsTaps = 1).normalized()
+        assertEquals(0f, odd.settingsTapX)
+        assertEquals(1f, odd.settingsTapY)
+        assertEquals(KioskSettings.SETTINGS_TAPS_MIN, odd.settingsTaps)
+        assertEquals(KioskSettings.SETTINGS_TAPS_MAX, KioskSettings(settingsTaps = 50).normalized().settingsTaps)
+    }
 }

@@ -107,6 +107,7 @@ fun SettingsScreen(
     onRequestCamera: () -> Unit,
     microphonePermission: Boolean,
     onRequestMicrophone: () -> Unit,
+    onPickTapSpot: () -> Unit,
     onClose: () -> Unit,
     onExit: () -> Unit,
 ) {
@@ -634,8 +635,27 @@ fun SettingsScreen(
                                         ) {
                                             if (!overlayAllowed) Button(onClick = { open(kiosk.overlayPermissionIntent()) }) { Text("Allow") }
                                         }
+                                    }
+                                    Section("Opening the settings") {
+                                        StatusRow(
+                                            "Tap spot",
+                                            if (settings.settingsTapX == 0f && settings.settingsTapY == 0f) "The top-left corner."
+                                            else "${(settings.settingsTapX * 100).roundToInt()} % from the left, ${(settings.settingsTapY * 100).roundToInt()} % from the top.",
+                                        ) {
+                                            Button(onClick = { focusManager.clearFocus(); onPickTapSpot() }) { Text("Choose on screen") }
+                                        }
+                                        ChoiceRow(
+                                            "Taps",
+                                            (KioskSettings.SETTINGS_TAPS_MIN..KioskSettings.SETTINGS_TAPS_MAX).toList(),
+                                            settings.settingsTaps,
+                                            { "$it" },
+                                        ) { n -> update { it.copy(settingsTaps = n) } }
+                                        Hint(
+                                            "${settings.settingsTaps} quick taps on the spot open the settings. " +
+                                                "${SettingsTapDetector.RESCUE_TAPS} quick taps in the top-left corner always open them too, in case the spot is forgotten."
+                                        )
                                         SecretRow("Settings PIN", settings.settingsPin.isNotEmpty(), KeyboardType.NumberPassword) { v -> update { it.copy(settingsPin = v) } }
-                                        Hint("Asked after the five taps in the top-left corner that open the settings.")
+                                        Hint("Asked after the taps that open the settings.")
                                     }
                                 }
 

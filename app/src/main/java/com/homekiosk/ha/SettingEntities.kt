@@ -165,6 +165,18 @@ object SettingEntities {
         SettingEntity.Line("tablet_tts_voice", "Tablet voice", "mdi:tablet", { it.tabletTtsVoice }) { s, v -> s.copy(tabletTtsVoice = v) },
         SettingEntity.Range("tablet_tts_rate", "Tablet speech rate", "mdi:speedometer", 0.5, 2.0, 0.1, null, { it.tabletTtsRate.toDouble() }) { s, v -> s.copy(tabletTtsRate = v.toFloat()) },
         SettingEntity.Range("tablet_tts_pitch", "Tablet speech pitch", "mdi:music-clef-treble", 0.5, 2.0, 0.1, null, { it.tabletTtsPitch.toDouble() }) { s, v -> s.copy(tabletTtsPitch = v.toFloat()) },
+        // The hidden taps that open the settings. Ten taps in the top-left corner open them whatever is set here.
+        SettingEntity.Range("settings_tap_x", "Settings tap spot from left", "mdi:gesture-tap", 0.0, 100.0, 1.0, "%", { it.settingsTapX * 100.0 }) { s, v ->
+            s.copy(settingsTapX = (v / 100).toFloat())
+        },
+        SettingEntity.Range("settings_tap_y", "Settings tap spot from top", "mdi:gesture-tap", 0.0, 100.0, 1.0, "%", { it.settingsTapY * 100.0 }) { s, v ->
+            s.copy(settingsTapY = (v / 100).toFloat())
+        },
+        SettingEntity.Range(
+            "settings_taps", "Settings taps", "mdi:gesture-double-tap",
+            KioskSettings.SETTINGS_TAPS_MIN.toDouble(), KioskSettings.SETTINGS_TAPS_MAX.toDouble(), 1.0, null,
+            { it.settingsTaps.toDouble() },
+        ) { s, v -> s.copy(settingsTaps = v.roundToInt()) },
         // Home Assistant and updates
         SettingEntity.Line("ha_url", "Home Assistant address", "mdi:home-assistant", { it.haUrl }) { s, v -> if (isPageUrl(v)) s.copy(haUrl = v) else null },
         SettingEntity.Line("update_url", "Update file address", "mdi:update", { it.updateUrl }) { s, v -> if (isPageUrl(v)) s.copy(updateUrl = v) else null },

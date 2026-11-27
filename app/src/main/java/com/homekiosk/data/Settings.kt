@@ -128,8 +128,16 @@ data class KioskSettings(
     val deviceName: String = "",
     // Kiosk: act as the home screen, start at boot, block leaving the app (the full lock needs device owner).
     val kioskMode: Boolean = false,
-    /** Required to open the settings from the kiosk (five taps in the top-left corner). Empty = no PIN. */
+    /** Required to open the settings from the kiosk (the hidden taps). Empty = no PIN. */
     val settingsPin: String = "",
+    /**
+     * Where the hidden taps that open the settings are counted: the centre of the spot as a share of the screen's
+     * width and height, 0 to 1. The default is the top-left corner.
+     */
+    val settingsTapX: Float = 0f,
+    val settingsTapY: Float = 0f,
+    /** How many quick taps on the spot open the settings. */
+    val settingsTaps: Int = SETTINGS_TAPS_DEFAULT,
     /** Where the updater reads `latest.json`; empty = `/api/homekiosk/latest.json` on Home Assistant. */
     val updateUrl: String = "",
     /** The welcome page was dismissed by saving a start URL. */
@@ -184,6 +192,9 @@ data class KioskSettings(
         const val LIGHT_THRESHOLD_MIN = 0.5f
         const val LIGHT_THRESHOLD_MAX = 4f
         const val LIGHT_THRESHOLD_DEFAULT = 1.5f
+        const val SETTINGS_TAPS_MIN = 2
+        const val SETTINGS_TAPS_MAX = 8
+        const val SETTINGS_TAPS_DEFAULT = 5
         const val STREAM_PORT_DEFAULT = 8554
         const val STREAM_HTTP_PORT_DEFAULT = 8080
         /** Ports below 1024 are reserved for the system on Android. */
@@ -303,6 +314,9 @@ class SettingsStore(context: Context) {
             deviceName = getString(K_DEVICE_NAME, d.deviceName) ?: d.deviceName,
             kioskMode = getBoolean(K_KIOSK, d.kioskMode),
             settingsPin = getString(K_PIN, d.settingsPin) ?: d.settingsPin,
+            settingsTapX = getFloat(K_TAP_X, d.settingsTapX),
+            settingsTapY = getFloat(K_TAP_Y, d.settingsTapY),
+            settingsTaps = getInt(K_TAPS, d.settingsTaps),
             updateUrl = getString(K_UPDATE_URL, d.updateUrl) ?: d.updateUrl,
             setupDone = getBoolean(K_SETUP_DONE, d.setupDone),
             streamEnabled = getBoolean(K_STREAM, d.streamEnabled),
@@ -357,6 +371,9 @@ class SettingsStore(context: Context) {
         putString(K_DEVICE_NAME, s.deviceName)
         putBoolean(K_KIOSK, s.kioskMode)
         putString(K_PIN, s.settingsPin)
+        putFloat(K_TAP_X, s.settingsTapX)
+        putFloat(K_TAP_Y, s.settingsTapY)
+        putInt(K_TAPS, s.settingsTaps)
         putString(K_UPDATE_URL, s.updateUrl)
         putBoolean(K_SETUP_DONE, s.setupDone)
         putBoolean(K_STREAM, s.streamEnabled)
@@ -413,6 +430,9 @@ class SettingsStore(context: Context) {
         private const val K_DEVICE_NAME = "deviceName"
         private const val K_KIOSK = "kioskMode"
         private const val K_PIN = "settingsPin"
+        private const val K_TAP_X = "settingsTapX"
+        private const val K_TAP_Y = "settingsTapY"
+        private const val K_TAPS = "settingsTaps"
         private const val K_UPDATE_URL = "updateUrl"
         private const val K_SETUP_DONE = "setupDone"
         private const val K_STREAM = "streamEnabled"
@@ -454,6 +474,10 @@ class SettingsStore(context: Context) {
             deviceId = deviceId.trim().lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' || it == '-' },
             deviceName = deviceName.trim(),
             settingsPin = settingsPin.filter { it.isDigit() }.take(8),
+            // A position that isn't a number falls back to the top-left corner.
+            settingsTapX = settingsTapX.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f,
+            settingsTapY = settingsTapY.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f,
+            settingsTaps = settingsTaps.coerceIn(KioskSettings.SETTINGS_TAPS_MIN, KioskSettings.SETTINGS_TAPS_MAX),
             updateUrl = updateUrl.trim(),
             streamPort = streamPort.takeIf { it in KioskSettings.STREAM_PORT_MIN..KioskSettings.STREAM_PORT_MAX } ?: KioskSettings.STREAM_PORT_DEFAULT,
             // Letters, digits and a few signs only: the path is typed into recorders and must survive every one of them.

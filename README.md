@@ -36,7 +36,7 @@ the broker (and, when you switch the camera stream on, to the recorder that logs
 | **Camera stream** | Optional, off by default: the tablet as a network camera for Blue Iris or any other recorder on the home network. RTSP with H.264 video and AAC sound, a still picture and Motion JPEG over HTTP, all behind a user name and password. See [Camera stream](#camera-stream). |
 | **Kiosk** | Optional: the tablet always comes back to the app (starts at boot, Home returns to it, Back is off); on Fire OS through a switch in the tablet's Accessibility settings, no adb. With device owner (one adb command on a tablet without accounts) the full lock: no status bar, home or recents, no lock screen, screen stays on while charging. |
 | **Updates** | New versions install from Home Assistant, no cable: Home Assistant holds the APK and hands it to the tablet after a login, the tablet shows up there as an update entity, *Install* does the rest (see [Updates](#updates)). |
-| **Settings** | One page, opened with five quick taps in the top-left corner (optionally behind a PIN). Everything above and nothing else. |
+| **Settings** | One page, opened with five quick taps in the top-left corner (optionally behind a PIN). Both the place and the number of taps can be changed: *Kiosk → Opening the settings → Choose on screen* dims the dashboard and shows the spot as a square; drag it where you want it and double-tap it to save. Ten quick taps in the top-left corner always open the settings, whatever is set. Everything above and nothing else. |
 
 ## Install
 
