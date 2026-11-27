@@ -216,8 +216,7 @@ object Discovery {
             }
             // What the updater last did or is waiting for, in words: the place to look when an install doesn't finish.
             component(UPDATE_STATUS, "sensor", "Update status") {
-                this["state_topic"] = JsonPrimitive(t.update)
-                this["value_template"] = JsonPrimitive("{{ value_json.status }}")
+                this["state_topic"] = JsonPrimitive(t.updateStatus)
                 icon("mdi:update"); diagnostic()
             }
             component(CHECK_UPDATE, "button", "Check for update") { command(CHECK_UPDATE); this["payload_press"] = JsonPrimitive(PAYLOAD_PRESS); icon("mdi:update"); config() }
@@ -283,14 +282,16 @@ object Discovery {
      * `in_progress` and `update_percentage` from a JSON state. Until a newer version is known, latest = installed
      * (the entity shows "up to date").
      */
-    fun updatePayload(installed: String, latest: String?, notes: String, inProgress: Boolean, percent: Int?, status: String = ""): JsonObject = buildJsonObject {
-        put("status", status.take(STATE_MAX).ifBlank { "Not checked yet" })
+    fun updatePayload(installed: String, latest: String?, notes: String, inProgress: Boolean, percent: Int?): JsonObject = buildJsonObject {
         put("installed_version", installed)
         put("latest_version", latest ?: installed)
         put("release_summary", notes.take(RELEASE_SUMMARY_MAX))
         put("in_progress", inProgress)
         put("update_percentage", if (inProgress && percent != null) JsonPrimitive(percent) else JsonNull)
     }
+
+    /** The Update status sensor's state: the updater's last message. Kept out of [updatePayload], whose keys Home Assistant validates. */
+    fun updateStatus(message: String): String = message.take(STATE_MAX).ifBlank { "Not checked yet" }
 
     /** What an MQTT message on a command topic means. */
     fun parseCommand(key: String, payload: String): Command {
