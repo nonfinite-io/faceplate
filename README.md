@@ -59,7 +59,10 @@ the broker (and, when you switch the camera stream on, to the recorder that logs
    *Show the dashboard.*
 3. Log in to Home Assistant on the page once (tick *Keep me logged in*).
 4. Five taps in the top-left corner → **Settings**. The settings are grouped into tabs, listed down the left side
-   (*Dashboard*, *Screen*, *Wake & sensors*, *Home Assistant*, *Speech*, *Kiosk*, *Updates*, *About*):
+   (*Dashboard*, *Screen*, *Wake & sensors*, *Home Assistant*, *Speech*, *Kiosk*, *Updates*, *About*). At the foot
+   of a tab, **Load defaults for this section** (tap twice) puts that tab's settings back to how the app came. It
+   never touches the access token, a password, the PIN, or the tablet's connection to Home Assistant (start page,
+   address, MQTT link, device name and id), so the *Dashboard* and *Home Assistant* tabs have no such button:
    - **Speech**: pick the Home Assistant engine that should speak (the list comes from Home Assistant; add Google
      Translate text-to-speech there first if you want Google's voice), *Test speech*. Or switch to the tablet engine.
    - **Screen**: brightness, screensaver and screen-off timers, what "off" means.

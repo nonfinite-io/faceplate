@@ -702,6 +702,12 @@ fun SettingsScreen(
                                     }
                                 }
                             }
+                            DefaultsSection(tab) {
+                                // What is being typed is saved first, so the field shows the default afterwards.
+                                focusManager.clearFocus()
+                                if (tab == SettingsTab.BACKUP) graph.backups.setAutomatic(true)
+                                else update { TabDefaults.apply(tab, it) }
+                            }
                             Spacer(Modifier.height(24.dp))
                         }
                     }
