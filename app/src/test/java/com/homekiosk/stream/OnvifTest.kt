@@ -15,7 +15,9 @@ class OnvifTest {
         rtspPort = 8554, rtspPath = "live", httpPort = 8080, width = 1280, height = 720, fps = 15, bitrateKbps = 1500, audio = true,
     )
     private val throttle = LoginThrottle(maxFailures = 3)
-    private val service = OnvifService("cam", "secret pw", throttle, { info }, now = { 1_795_000_000_000L })
+    private var clock = 1_795_000_000_000L
+    private val events = OnvifEvents(now = { clock }, motionHoldMs = 10_000, soundHoldMs = 5_000)
+    private val service = OnvifService("cam", "secret pw", throttle, { info }, now = { clock }, events = events)
 
     private fun token(user: String, password: String, digest: Boolean = true): String {
         val nonce = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8)
@@ -123,6 +125,112 @@ class OnvifTest {
         } finally {
             server.stop()
         }
+    }
+
+    private fun event(body: String, path: String = OnvifService.EVENT_PATH, login: Boolean = true): HttpResponse? {
+        val xml = "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:tev=\"${OnvifService.EVENT_NS}\" " +
+            "xmlns:wsnt=\"http://docs.oasis-open.org/wsn/b-2\">${if (login) token("cam", "secret pw") else ""}<s:Body>$body</s:Body></s:Envelope>"
+        return service.handle(HttpRequest("POST", path, emptyMap(), xml.toByteArray(), "192.168.40.9", "192.168.40.20"))
+    }
+
+    private fun subscribe(): String {
+        val created = text(event("<tev:CreatePullPointSubscription><tev:InitialTerminationTime>PT2M</tev:InitialTerminationTime></tev:CreatePullPointSubscription>"))
+        assertNotNull(OnvifXml.parse(created.toByteArray()))
+        val address = Regex("<wsa:Address>http://192\\.168\\.40\\.20:8080(/onvif/event_service/sub/[0-9a-f]+)</wsa:Address>").find(created)!!.groupValues[1]
+        return address
+    }
+
+    private fun pull(path: String, timeout: String = "PT0S") =
+        event("<tev:PullMessages><tev:Timeout>$timeout</tev:Timeout><tev:MessageLimit>10</tev:MessageLimit></tev:PullMessages>", path)
+
+    @Test
+    fun `the event service is announced and needs the login`() {
+        val caps = text(ask("GetCapabilities", path = OnvifService.DEVICE_PATH, ns = OnvifService.DEVICE_NS))
+        assertTrue(caps.contains("<tt:Events><tt:XAddr>http://192.168.40.20:8080/onvif/event_service</tt:XAddr>"))
+        assertTrue(caps.contains("<tt:WSPullPointSupport>true</tt:WSPullPointSupport>"))
+        assertTrue(text(ask("GetServices", path = OnvifService.DEVICE_PATH, ns = OnvifService.DEVICE_NS)).contains(OnvifService.EVENT_NS))
+        assertEquals(400, event("<tev:CreatePullPointSubscription/>", login = false)!!.code)
+        assertEquals(0, events.subscriptionCount)
+        val properties = text(event("<tev:GetEventProperties/>"))
+        assertNotNull(OnvifXml.parse(properties.toByteArray()))
+        assertTrue(properties.contains("CellMotionDetector") && properties.contains("MotionAlarm") && properties.contains("DetectedSound"))
+        assertTrue(text(ask("GetServiceCapabilities", path = OnvifService.EVENT_PATH, ns = OnvifService.EVENT_NS)).contains("WSPullPointSupport=\"true\""))
+        // Without events, the camera doesn't offer the service at all.
+        val plain = OnvifService("cam", "secret pw", throttle, { info })
+        assertNull(plain.handle(HttpRequest("POST", OnvifService.EVENT_PATH, emptyMap(), ByteArray(0), "a", "b")))
+    }
+
+    @Test
+    fun `a recorder is told how things stand, then every change`() {
+        val sub = subscribe()
+        val first = text(pull(sub))
+        assertNotNull(OnvifXml.parse(first.toByteArray()))
+        assertEquals(3, Regex("PropertyOperation=\"Initialized\"").findAll(first).count()) // movement under both names, and sound
+        assertTrue(first.contains("<tt:SimpleItem Name=\"IsMotion\" Value=\"false\"/>"))
+        assertFalse(text(pull(sub)).contains("NotificationMessage")) // nothing new
+
+        events.motion()
+        clock += 3_000
+        events.motion() // still the same movement
+        val moved = text(pull(sub))
+        assertEquals(2, Regex("PropertyOperation=\"Changed\"").findAll(moved).count())
+        assertTrue(moved.contains("tns1:RuleEngine/CellMotionDetector/Motion") && moved.contains("<tt:SimpleItem Name=\"IsMotion\" Value=\"true\"/>"))
+        assertTrue(moved.contains("tns1:VideoSource/MotionAlarm") && moved.contains("<tt:SimpleItem Name=\"State\" Value=\"true\"/>"))
+
+        events.sound()
+        clock += 6_000
+        events.tick() // the sound is over, the movement not yet
+        val heard = text(pull(sub))
+        assertTrue(heard.contains("<tt:SimpleItem Name=\"IsSoundDetected\" Value=\"true\"/>"))
+        assertTrue(heard.contains("<tt:SimpleItem Name=\"IsSoundDetected\" Value=\"false\"/>"))
+        assertFalse(heard.contains("IsMotion"))
+        clock += 5_000
+        events.tick()
+        assertTrue(text(pull(sub)).contains("<tt:SimpleItem Name=\"IsMotion\" Value=\"false\"/>"))
+    }
+
+    @Test
+    fun `a waiting recorder is answered as soon as something moves`() {
+        val sub = subscribe()
+        pull(sub)
+        Thread {
+            Thread.sleep(200)
+            events.motion()
+        }.start()
+        val started = System.nanoTime()
+        val answer = text(pull(sub, "PT20S"))
+        assertTrue(answer.contains("Value=\"true\""))
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 10_000)
+    }
+
+    @Test
+    fun `subscriptions can be renewed, resynchronized and ended, and end by themselves`() {
+        val sub = subscribe()
+        pull(sub)
+        assertTrue(text(event("<wsnt:Renew><wsnt:TerminationTime>PT5M</wsnt:TerminationTime></wsnt:Renew>", sub)).contains("<wsnt:TerminationTime>"))
+        assertEquals(200, event("<tev:SetSynchronizationPoint/>", sub)!!.code)
+        assertTrue(text(pull(sub)).contains("Initialized"))
+        assertEquals(200, event("<wsnt:Unsubscribe/>", sub)!!.code)
+        assertEquals(400, pull(sub)!!.code)
+        assertEquals(0, events.subscriptionCount)
+
+        val forgotten = subscribe()
+        clock += 3_600_000
+        events.tick()
+        assertEquals(400, pull(forgotten)!!.code)
+        repeat(OnvifEvents.MAX_SUBSCRIPTIONS) { subscribe() }
+        assertEquals(500, event("<tev:CreatePullPointSubscription/>")!!.code)
+    }
+
+    @Test
+    fun `durations are read as recorders write them`() {
+        assertEquals(60_000L, OnvifEvents.duration("PT60S"))
+        assertEquals(90_000L, OnvifEvents.duration("PT1M30S"))
+        assertEquals(3_600_000L, OnvifEvents.duration("PT1H"))
+        assertEquals(1_000L, OnvifEvents.duration("PT1.5S"))
+        assertNull(OnvifEvents.duration("2026-11-27T03:00:00Z"))
+        assertNull(OnvifEvents.duration("P"))
+        assertNull(OnvifEvents.duration(null))
     }
 
     private fun probe(types: String) = ("<?xml version=\"1.0\"?><e:Envelope xmlns:e=\"http://www.w3.org/2003/05/soap-envelope\" " +

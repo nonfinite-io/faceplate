@@ -78,8 +78,15 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
     val ambient: AmbientController = AmbientController(
         context, settings.settings,
         onWake = { reason -> screen.wake(reason) },
-        onMotion = { _motion.tryEmit(it) },
-        onSound = { _sound.tryEmit(it) },
+        // Home Assistant's sensors only hear of it while they are switched on; a recorder's trigger events always do.
+        onMotion = {
+            if (settings.settings.value.cameraWanted) _motion.tryEmit(it)
+            stream.motionSeen()
+        },
+        onSound = {
+            if (settings.settings.value.microphoneWanted) _sound.tryEmit(it)
+            stream.soundHeard()
+        },
         ownSound = { sounds.isAudible },
     )
     private val _moved = MutableSharedFlow<Long>(extraBufferCapacity = 8)

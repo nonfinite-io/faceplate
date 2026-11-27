@@ -427,7 +427,8 @@ fun SettingsScreen(
                                             "Let recorders find the camera (ONVIF)",
                                             "ONVIF-compatible: a recorder's camera search finds the tablet and, with the user name and password, reads the stream's " +
                                                 "address by itself. In Blue Iris, Find/inspect looks on port ${KioskSettings.STREAM_HTTP_PORT_DEFAULT} by itself" +
-                                                (if (settings.streamHttpPort != KioskSettings.STREAM_HTTP_PORT_DEFAULT && settings.streamHttpPort != 0) "; with ${settings.streamHttpPort} here, type that as its Discovery/ONVIF port" else "") + ". Needs the pictures port.",
+                                                (if (settings.streamHttpPort != KioskSettings.STREAM_HTTP_PORT_DEFAULT && settings.streamHttpPort != 0) "; with ${settings.streamHttpPort} here, type that as its Discovery/ONVIF port" else "") +
+                                                ". Movement and sound are offered as trigger events (in Blue Iris: Get ONVIF trigger events). Needs the pictures port.",
                                             settings.streamOnvif,
                                         ) { v -> update { it.copy(streamOnvif = v) } }
                                         Hint(
