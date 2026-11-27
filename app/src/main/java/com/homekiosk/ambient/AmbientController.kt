@@ -14,6 +14,9 @@ data class Ambient(
     val lightSource: LightSource = LightSource.NONE,
     /** Smoothed room light in lux, or null without a light sensor and camera. */
     val lux: Double? = null,
+    /** How far the latest light reading was from the settled level, in stops, and when it was taken (elapsed realtime). */
+    val lightChangeStops: Float = 0f,
+    val lightChangeAtMs: Long = 0L,
     /** Fraction of the camera grid that moved in the last frame. */
     val presenceLevel: Float = 0f,
     val cameraActive: Boolean = false,
@@ -40,7 +43,7 @@ class AmbientController(
     private val ownSound: () -> Boolean = { false },
 ) {
     private val presence = PresenceDetector(PresenceThresholds.of(settings.value.motionSensitivity))
-    private val lightChange = LightChangeDetector(LIGHT_CHANGE_STOPS)
+    private val lightChange = LightChangeDetector(settings.value.lightChangeThreshold.toDouble())
     // LED flicker would otherwise make the brightness (and the lights-changed wake) chase single sensor readings.
     private val flicker = LuxFlickerFilter()
     private val steadyLux = SteadyLux()
@@ -102,8 +105,12 @@ class AmbientController(
             val t = SystemClock.elapsedRealtime()
             val filtered = flicker.add(lux, t)
             steadyLux.update(filtered, t)
+            lightChange.thresholdStops = settings.value.lightChangeThreshold.toDouble() // applied live
             val jumped = lightChange.update(filtered, t)
-            _ambient.value = _ambient.value.copy(lightSource = lightSource, lux = steadyLux.lux, cameraActive = camera.active)
+            _ambient.value = _ambient.value.copy(
+                lightSource = lightSource, lux = steadyLux.lux, cameraActive = camera.active,
+                lightChangeStops = lightChange.changeStops.toFloat(), lightChangeAtMs = t,
+            )
             jumped
         }
         if (jumped && settings.value.wakeOnLightChange) onWake("lights changed")
@@ -156,8 +163,6 @@ class AmbientController(
         private const val SELF_CHANGE_GRACE_MS = 2500L
         private const val OWN_SOUND_GRACE_MS = 1000L
         private const val SENSOR_WINDOW_MS = 10_000L
-        /** A jump in room light of more than this many photographic stops counts as "the lights changed". */
-        private const val LIGHT_CHANGE_STOPS = 1.5
 
         /** Log curve: 0 lux -> min, 1000+ lux (bright daylight indoors) -> max. */
         fun brightnessFor(lux: Double, min: Float, max: Float): Float {

@@ -118,6 +118,11 @@ object SettingEntities {
         // Wake
         choice<Sensitivity>("motion_sensitivity", "Movement sensitivity", "mdi:motion-sensor", { it.label }, { it.motionSensitivity }) { s, v -> s.copy(motionSensitivity = v) },
         SettingEntity.Toggle("wake_on_light", "Wake on light change", "mdi:lightbulb-on-outline", { it.wakeOnLightChange }) { s, v -> s.copy(wakeOnLightChange = v) },
+        SettingEntity.Range(
+            "light_threshold", "Light change threshold", "mdi:lightbulb-on-outline",
+            KioskSettings.LIGHT_THRESHOLD_MIN.toDouble(), KioskSettings.LIGHT_THRESHOLD_MAX.toDouble(), 0.1, null,
+            { it.lightChangeThreshold.toDouble() },
+        ) { s, v -> s.copy(lightChangeThreshold = v.toFloat()) },
         // Sensors for Home Assistant
         SettingEntity.Toggle("motion_sensor", "Motion sensing", "mdi:motion-sensor", { it.motionSensor }) { s, v -> s.copy(motionSensor = v) },
         SettingEntity.Toggle("sound_sensor", "Sound sensing", "mdi:microphone-outline", { it.soundSensor }) { s, v -> s.copy(soundSensor = v) },
