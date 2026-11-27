@@ -33,7 +33,7 @@ the broker.
 | **Wake** | Touch; movement in front of the tablet (front camera, 4 fps, a 32×24 brightness grid, frames never stored or sent); a sound in the room (optional: the microphone measures loudness only, nothing is recorded, recognized or sent, see [Wake on sound](#wake-on-sound)); the room lights changing; or Home Assistant. |
 | **Speech** | `notify.send_message` to the tablet's *Speak* entity, and it speaks the line. By default a Home Assistant TTS engine (Google Translate, Google Cloud, Home Assistant Cloud, Piper…) renders the audio and the tablet fetches and plays it over the LAN: Google's voice, tablet offline. Alternatively the tablet's own engine speaks: Google Text-to-speech when installed (voice, speed and pitch in the app), else the system engine; it is also the fallback when Home Assistant can't render a line. |
 | **Home Assistant device** | Over MQTT discovery (you already run Mosquitto): *Screen*, *Screensaver*, *Wake on movement*, *Wake on sound*, *Maintenance mode* (touch off), *Kiosk mode* switches; *Brightness*, *Screensaver brightness*, *Screensaver timer*, *Screen off timer*, *Volume*, *Sound wake threshold* numbers; *Page* (text: shows the current page, set it to navigate); *Speak*, *Message* (a card on the screen), *Play sound* (a URL) notify entities; *Reload page*, *Start page*, *Restart app*, *Take screenshot*, *Clear site data*, *Check for update*, *Reboot tablet* (device owner) buttons; an *App* update entity (installed and newest version, *Install*); *Battery*, *Battery temperature*, *Room light*, *IP address*, *Last wake* sensors; *Plugged in*, *Motion* and *Sound* binary sensors; a *Camera* (front camera, one frame every 15 s while the camera is watching; can be switched off) and a *Screenshot* image. Plus the tablet's other sensors and every setting, see [Sensors and settings in Home Assistant](#sensors-and-settings-in-home-assistant). Online/offline follows the tablet. |
-| **Kiosk** | Optional: register as the home screen (starts at boot, Home returns to it, Back is off). With device owner (one adb command on a tablet without accounts) the full lock: no status bar, home or recents, no lock screen, screen stays on while charging. |
+| **Kiosk** | Optional: the tablet always comes back to the app (starts at boot, Home returns to it, Back is off); on Fire OS through a switch in the tablet's Accessibility settings, no adb. With device owner (one adb command on a tablet without accounts) the full lock: no status bar, home or recents, no lock screen, screen stays on while charging. |
 | **Updates** | New versions install from Home Assistant, no cable: the APK sits in Home Assistant's `www` folder, the tablet shows up there as an update entity, *Install* does the rest (see [Updates](#updates)). |
 | **Settings** | One page, opened with five quick taps in the top-left corner (optionally behind a PIN). Everything above and nothing else. |
 
@@ -64,9 +64,13 @@ the broker.
    - **Kiosk → Device admin → Allow**: lets the app turn the display off (the *Display off* mode and the *Screen*
      switch in Home Assistant).
    - **Kiosk → Battery → Unrestricted**: keeps Fire OS from pausing the app.
-   - **Kiosk → Kiosk mode** (optional): the app becomes the home screen. Fire OS has no home-app chooser in its
-     settings; press Home once and pick *Home Kiosk* → *Always*. If Fire OS doesn't offer the choice, use device
-     owner (next step).
+   - **Kiosk → Kiosk mode** (optional), then **Return to the kiosk → Allow**: Fire OS never lets another app be its
+     home screen (no chooser, and its home settings page closes itself), so the app brings itself back instead. Allow
+     opens the tablet's Accessibility settings; there, under *Services*, switch *Home Kiosk: return to the kiosk* on.
+     From then on the app opens after a restart and comes back whenever the Fire home screen shows. The Fire home
+     screen can show for a moment first (up to a few seconds after the Home button), and the status bar and recent
+     apps still work. The service only sees which app is in front, nothing on the screen. *Exit app* in Settings lets
+     you out until the app is opened again. No adb needed.
 5. Full lock (optional, Fire OS allows it only with **no Amazon account** on the tablet: Settings → My Account →
    Deregister):
    ```bash

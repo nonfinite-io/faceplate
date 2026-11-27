@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import com.homekiosk.KioskApp
 import com.homekiosk.data.ScreenOffMode
 import com.homekiosk.device.KioskHost
+import com.homekiosk.kiosk.HomeGuard
 import com.homekiosk.screen.ScreenPhase
 import com.homekiosk.service.KioskService
 import com.homekiosk.system.Permissions
@@ -76,9 +77,9 @@ class MainActivity : ComponentActivity() {
         override fun clearCookies() = web.clearCookies()
         override fun evaluateJavascript(code: String) = web.evaluate(code)
         override fun screenshotJpeg(): ByteArray? = captureWindow()
-        override fun moveToBack() { moveTaskToBack(true) }
+        override fun moveToBack() { HomeGuard.paused = true; moveTaskToBack(true) }
         override fun restart() = recreate()
-        override fun close() = finishAndRemoveTask()
+        override fun close() { HomeGuard.paused = true; finishAndRemoveTask() }
         override fun launch(intent: Intent): Boolean = runCatching {
             // A screen opened while the tablet is locked stays behind the lock screen, where nobody sees it.
             getSystemService(KeyguardManager::class.java)?.requestDismissKeyguard(this@MainActivity, null)
@@ -166,7 +167,7 @@ class MainActivity : ComponentActivity() {
                     onRequestCamera = { permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA)) },
                     microphonePermission = microphone,
                     onRequestMicrophone = { permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) },
-                    onExit = { device.openSettings.value = false; finishAndRemoveTask() },
+                    onExit = { device.openSettings.value = false; HomeGuard.paused = true; finishAndRemoveTask() },
                 )
             }
         }
@@ -181,6 +182,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        HomeGuard.paused = false
         hideSystemBars()
         device.attach(host)
         device.screen.onResumed()
