@@ -10,13 +10,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -78,6 +83,7 @@ fun KioskRoot(graph: Graph, web: KioskWebView, cameraPermission: Boolean, onRequ
             WelcomeScreen(graph)
         } else {
             WebViewHost(web, settings.startUrl)
+            PullIndicator(web)
             loadError?.let { LoadErrorOverlay(it, onRetry = web::reload) }
         }
         if (overlayMessage.isNotBlank()) OverlayMessage(overlayMessage, onDismiss = device::dismissOverlayMessage)
@@ -118,6 +124,29 @@ private fun WebViewHost(web: KioskWebView, startUrl: String) {
         factory = { (web.view.parent as? ViewGroup)?.removeView(web.view); web.view },
         modifier = Modifier.fillMaxSize(),
     )
+}
+
+/** The pull-down reload: a disc that follows the finger down from the top edge, then spins until the page is back. */
+@Composable
+private fun PullIndicator(web: KioskWebView) {
+    val progress by web.pullProgress.collectAsStateWithLifecycle()
+    val refreshing by web.refreshing.collectAsStateWithLifecycle()
+    if (progress <= 0f && !refreshing) return
+    val shown = if (refreshing) 1f else progress
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Surface(
+            modifier = Modifier.offset(y = (-48 + 96 * shown).dp).size(48.dp),
+            shape = CircleShape,
+            tonalElevation = 6.dp,
+            shadowElevation = 6.dp,
+        ) {
+            if (refreshing) {
+                CircularProgressIndicator(Modifier.padding(12.dp), strokeWidth = 3.dp)
+            } else {
+                CircularProgressIndicator(progress = { progress }, modifier = Modifier.padding(12.dp), strokeWidth = 3.dp)
+            }
+        }
+    }
 }
 
 @Composable
