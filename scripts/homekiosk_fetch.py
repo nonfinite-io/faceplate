@@ -33,7 +33,7 @@ import tempfile
 import urllib.error
 import urllib.request
 
-REPO = "ryanpie86/fire-10-hd-kiosk"
+REPO = "ryanpie86/Android-Home-Kiosk"
 APK_NAME = re.compile(r"^homekiosk-(\d+\.\d+\.\d+)\.apk$")
 SECRET_LINE = re.compile(r"^homekiosk_github_token:\s*[\"']?([^\"'\s#]+)")
 

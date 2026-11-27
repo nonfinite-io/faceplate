@@ -4,7 +4,7 @@ import hashlib
 
 import pytest
 
-REPO = "ryanpie86/fire-10-hd-kiosk"
+REPO = "ryanpie86/Android-Home-Kiosk"
 LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 ASSET = f"https://api.github.com/repos/{REPO}/releases/assets/1"
 STORE = "https://release-assets.example/homekiosk.apk"

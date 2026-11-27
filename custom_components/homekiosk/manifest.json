@@ -4,11 +4,11 @@
   "codeowners": ["@ryanpie86"],
   "config_flow": true,
   "dependencies": ["http"],
-  "documentation": "https://github.com/ryanpie86/fire-10-hd-kiosk#updates",
+  "documentation": "https://github.com/ryanpie86/Android-Home-Kiosk#updates",
   "integration_type": "service",
   "iot_class": "cloud_polling",
-  "issue_tracker": "https://github.com/ryanpie86/fire-10-hd-kiosk/issues",
+  "issue_tracker": "https://github.com/ryanpie86/Android-Home-Kiosk/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.4.4"
+  "version": "0.4.5"
 }
