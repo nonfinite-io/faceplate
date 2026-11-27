@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import java.net.URI
 
-/** What Home Assistant's `www` folder says the newest version is (`latest.json`, written by `scripts/homekiosk_fetch.py`). */
+/** What Home Assistant's `www` folder says the newest version is (`latest.json`, written by the Home Kiosk integration or `scripts/homekiosk_fetch.py`). */
 data class UpdateManifest(
     val version: String,
     /** Absolute URL of the APK, resolved against the manifest's own address. */

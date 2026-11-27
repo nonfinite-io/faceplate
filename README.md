@@ -5,7 +5,8 @@ the handful of things a wall tablet needs: stays awake, dims and switches off on
 or makes a sound,
 speaks what Home Assistant tells it to (with a Google voice, while the tablet itself stays offline), and shows up in
 Home Assistant as a device with switches, numbers, sensors, a camera and notify entities. No third-party kiosk browser,
-no custom component: it uses Home Assistant's own MQTT discovery and its REST API. Built for an older, LAN-only Fire HD 10 that
+and no custom component needed: it uses Home Assistant's own MQTT discovery and its REST API (a small optional
+integration, installed through HACS, only fetches app updates). Built for an older, LAN-only Fire HD 10 that
 never sees an Amazon update: Fire OS 7 (Android 9) is the floor, and the tablet only ever talks to Home Assistant and
 the broker.
 
@@ -150,7 +151,7 @@ the switches and the buttons publish to the tablet's command topics.
 The tablet updates itself from Home Assistant, so after the first install it never needs adb or a cable again.
 
 ```
- GitHub release ──(homekiosk_fetch.py)──► Home Assistant  config/www/homekiosk/
+ GitHub release ──(Home Kiosk integration)─► Home Assistant  config/www/homekiosk/
  homekiosk-1.2.3.apk                        homekiosk-1.2.3.apk + latest.json
                                                    │  http://<ha>:8123/local/homekiosk/latest.json
                                                    ▼
@@ -175,14 +176,60 @@ The tablet updates itself from Home Assistant, so after the first install it nev
 
 ### Getting a release into Home Assistant
 
-`scripts/homekiosk_fetch.py` (Python standard library only) downloads the newest release's APK into
-`www/homekiosk/` and writes `latest.json` beside it. Because the repository is private it needs a GitHub token: a
-fine-grained personal access token limited to this repository with *Contents: Read-only*.
+Something has to put each release's APK into `www/homekiosk/` and write `latest.json` beside it. The **Home Kiosk
+integration** in this repository does that by itself; `scripts/homekiosk_fetch.py` does the same by hand.
 
-**From Home Assistant itself** (the tablet stays offline; Home Assistant fetches):
+#### With HACS (recommended)
+
+1. In HACS: ⋮ → *Custom repositories*, add `https://github.com/ryanpie86/fire-10-hd-kiosk` with type
+   *Integration*, then download **Home Kiosk** and restart Home Assistant.
+2. Settings → Devices & services → *Add integration* → **Home Kiosk**. The repository is filled in; leave the token
+   empty for a public repository and pick how often to look (every 6 hours by default).
+
+That is all: no script, no `shell_command`, no `secrets.yaml`. Home Assistant asks GitHub for the newest release,
+downloads `homekiosk-X.Y.Z.apk` into `www/homekiosk/` (checking its size and GitHub's SHA-256), writes
+`latest.json`, removes the older APK and presses every tablet's *Check for update* button, so the new version shows
+up on the tablets' **App** update entities straight away. The tablets stay offline; only Home Assistant talks to
+GitHub. If `www` did not exist yet, the integration creates it and serves `/local/` without another restart.
+
+The integration adds a **Home Kiosk updates** service with two entities:
+
+- *Check for new release* (button): look now instead of at the next interval, e.g. right after publishing a release.
+- *Downloaded version* (sensor): the version waiting in `www/homekiosk/` for the tablets.
+
+*Configure* on the integration changes the repository, token or interval later.
+
+**What HACS needs from the repository**
+
+- The repository must be **public**. HACS cannot download from a private repository, and without a token neither
+  can the integration.
+- HACS installs the integration from the **newest release tag**, so `custom_components/homekiosk/` and `hacs.json`
+  have to be in that tag. The first release tagged after the integration was added is the first one HACS can
+  install.
+- `hacs.json` and `custom_components/homekiosk/manifest.json` (with `version`, `documentation`, `issue_tracker` and
+  `codeowners`) are in place; CI checks them with Home Assistant's hassfest on every change. Raise `version` in
+  `manifest.json` when the integration itself changes.
+
+**While the repository is private** the integration still works without HACS: copy `custom_components/homekiosk/`
+into Home Assistant's `/config/custom_components/`, restart, add the integration and give it a GitHub token (a
+fine-grained personal access token limited to this repository with *Contents: Read-only*). Once the repository is
+public, clear the token under *Configure* and let HACS take over the folder.
+
+**Coming from the script**: add the integration, then remove the `shell_command.homekiosk_fetch` line, the
+`homekiosk_github_token` line in `secrets.yaml`, `/config/homekiosk_fetch.py` and any script or automation that
+called it. The files already in `www/homekiosk/` are picked up as they are, and the tablets need no change.
+
+#### With the script
+
+`scripts/homekiosk_fetch.py` (Python standard library only) downloads the newest release's APK into
+`www/homekiosk/` and writes `latest.json` beside it. It keeps working next to the integration and is the way to
+publish an APK you built yourself. For a private repository it needs a GitHub token: a fine-grained personal access
+token limited to this repository with *Contents: Read-only*.
+
+**From Home Assistant itself**:
 
 1. Copy `scripts/homekiosk_fetch.py` to Home Assistant's config folder (`/config/homekiosk_fetch.py`).
-2. Add the token to `secrets.yaml`: `homekiosk_github_token: github_pat_…`
+2. For a private repository, add the token to `secrets.yaml`: `homekiosk_github_token: github_pat_…`
 3. Add to `configuration.yaml` and restart Home Assistant:
    ```yaml
    shell_command:
@@ -281,6 +328,9 @@ text.hallway_tablet_page` and `data.value: <url>`.
   on `homeassistant/status`, publishes state (debounced, retained), motion events, camera frames, and runs commands.
   `ha/HaClient` (OkHttp) is the REST/WebSocket side: `tts_get_url`, `tts/engine/list`, `/api/config`;
   `ha/HaJson` (pure, tested) is its JSON.
+- `custom_components/homekiosk` is the Home Assistant side of updates: `release.py` reads GitHub's newest release
+  and writes `www/homekiosk/`, `coordinator.py` runs it on the interval, `config_flow.py` is the setup form. Its
+  tests (`tests/`, `pytest`) run it inside a real Home Assistant against a fake GitHub.
 - `update/Updates` (pure, tested) reads `latest.json` and compares versions; `update/Updater` checks, downloads
   and installs through Android's `PackageInstaller` (a session install: silent for a device owner, a system prompt
   otherwise); `InstallResultReceiver` gets the outcome. After the install `kiosk/BootReceiver`
@@ -304,7 +354,8 @@ Android Studio opens the repository as a project, or:
 ./gradlew testDebugUnitTest lintDebug assembleDebug     # tests, lint (warnings are errors), app/build/outputs/apk/debug/
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same on every change and keeps the debug APK as an artifact.
+CI (`.github/workflows/ci.yml`) runs the same on every change and keeps the debug APK as an artifact. It also tests
+the Home Assistant integration (`pip install -r tests/requirements.txt && pytest`) and validates it with hassfest.
 
 ### Releases
 
