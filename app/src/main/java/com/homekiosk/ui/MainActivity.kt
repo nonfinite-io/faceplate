@@ -1,6 +1,7 @@
 package com.homekiosk.ui
 
 import android.app.KeyguardManager
+import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.Handler
@@ -79,6 +80,11 @@ class MainActivity : ComponentActivity() {
         override fun moveToBack() { HomeGuard.paused = true; moveTaskToBack(true) }
         override fun restart() = recreate()
         override fun close() { HomeGuard.paused = true; finishAndRemoveTask() }
+        override fun launch(intent: Intent): Boolean = runCatching {
+            // A screen opened while the tablet is locked stays behind the lock screen, where nobody sees it.
+            getSystemService(KeyguardManager::class.java)?.requestDismissKeyguard(this@MainActivity, null)
+            startActivity(intent)
+        }.onFailure { Log.w(TAG, "can't open ${intent.action}: ${it.message}") }.isSuccess
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

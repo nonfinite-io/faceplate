@@ -166,6 +166,13 @@ class DiscoveryTest {
         assertEquals("0.1.1", idle["latest_version"]!!.jsonPrimitive.content) // nothing newer known: up to date
         assertEquals("false", idle["in_progress"]!!.jsonPrimitive.content)
         assertEquals(JsonNull, idle["update_percentage"])
+        // Home Assistant validates the update JSON's keys, so the status text travels on its own topic.
+        assertEquals(setOf("installed_version", "latest_version", "release_summary", "in_progress", "update_percentage"), idle.keys)
+        val status = Discovery.payload(t, info)["cmps"]!!.jsonObject[Discovery.UPDATE_STATUS]!!.jsonObject
+        assertEquals("homekiosk/ab12cd34/update_status", status["state_topic"]!!.jsonPrimitive.content)
+        assertFalse(status.containsKey("value_template"))
+        assertEquals("Not checked yet", Discovery.updateStatus(" "))
+        assertEquals(255, Discovery.updateStatus("s".repeat(300)).length)
 
         val busy = Discovery.updatePayload("0.1.1", "0.1.2", "n".repeat(400), inProgress = true, percent = 40)
         assertEquals("0.1.2", busy["latest_version"]!!.jsonPrimitive.content)

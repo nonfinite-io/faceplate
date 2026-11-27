@@ -121,6 +121,9 @@ object Discovery {
     const val CAMERA = "camera"
     const val UPDATE = "update"
     const val CHECK_UPDATE = "check_update"
+    const val UPDATE_STATUS = "update_status"
+    /** A sensor's state holds at most this many characters. */
+    const val STATE_MAX = 255
     const val STOP_AUDIO = "stop_audio"
     const val FOREGROUND = "foreground"
     const val SCREEN_STATE = "screen_state"
@@ -288,6 +291,11 @@ object Discovery {
                 command(UPDATE)
                 this["payload_install"] = JsonPrimitive(PAYLOAD_INSTALL)
                 this["title"] = JsonPrimitive("Home Kiosk")
+            }
+            // What the updater last did or is waiting for, in words: the place to look when an install doesn't finish.
+            component(UPDATE_STATUS, "sensor", "Update status") {
+                this["state_topic"] = JsonPrimitive(t.updateStatus)
+                icon("mdi:update"); diagnostic()
             }
             component(CHECK_UPDATE, "button", "Check for update") { command(CHECK_UPDATE); this["payload_press"] = JsonPrimitive(PAYLOAD_PRESS); icon("mdi:update"); config() }
 
@@ -465,6 +473,9 @@ object Discovery {
         put("in_progress", inProgress)
         put("update_percentage", if (inProgress && percent != null) JsonPrimitive(percent) else JsonNull)
     }
+
+    /** The Update status sensor's state: the updater's last message. Kept out of [updatePayload], whose keys Home Assistant validates. */
+    fun updateStatus(message: String): String = message.take(STATE_MAX).ifBlank { "Not checked yet" }
 
     /** What an MQTT message on a command topic means. */
     fun parseCommand(key: String, payload: String): Command {

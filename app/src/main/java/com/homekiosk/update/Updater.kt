@@ -1,5 +1,6 @@
 package com.homekiosk.update
 
+import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -117,14 +118,16 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
             _state.update { it.copy(busy = true, percent = 0, message = "Downloading ${manifest.version}…") }
             val apk = download(manifest)
             verify(apk)
-            _state.update { it.copy(percent = 100, message = "Installing ${manifest.version}…") }
+            _state.update { it.copy(percent = 100, message = "Handing ${manifest.version} to Android…") }
             commit(apk)
+            // Still the same message a moment later: Android took the file and hasn't answered yet.
+            _state.update { if (it.busy && it.message.startsWith("Handing")) it.copy(message = "Installing ${manifest.version}: waiting for Android's answer…") else it }
             // The outcome arrives in InstallResultReceiver. On success Android ends this process and starts the new
             // version; if nothing arrives at all, don't show "installing" for ever.
             watchdog?.cancel()
             watchdog = scope.launch {
                 delay(INSTALL_TIMEOUT_MS)
-                if (_state.value.busy) onInstallFailed("The tablet never finished installing the update.")
+                if (_state.value.busy) onInstallFailed("The update didn't finish within five minutes. Last step: ${_state.value.message}")
             }
         } catch (e: Exception) {
             Log.w(TAG, "update failed", e)
@@ -242,18 +245,31 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
 
 /** Android's package installer reports here: it wants a confirmation on the tablet, or the install failed. */
 class InstallResultReceiver : BroadcastReceiver() {
+    private companion object {
+        const val TAG = "InstallResult"
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Updater.ACTION_INSTALL_RESULT) return
-        val updater = (context.applicationContext as KioskApp).graph.device.updater
+        val device = (context.applicationContext as KioskApp).graph.device
+        val updater = device.updater
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         val detail = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
+        Log.i(TAG, "install result: status $status ($detail)")
         when (status) {
             // Not a device owner: Android shows its own "update this app?" screen, which someone has to accept.
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 val confirm = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
-                val shown = confirm != null && runCatching { context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
-                if (shown) updater.onInstallMessage("Waiting for the update to be confirmed on the tablet.")
-                else updater.onInstallFailed("Android wants the update confirmed on the tablet, but its prompt couldn't be shown.")
+                val shown = confirm != null && device.launchOverKiosk(confirm)
+                val locked = context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+                when {
+                    !shown -> updater.onInstallFailed("Android wants the update confirmed on the tablet, but its prompt couldn't be shown.")
+                    !updater.canRequestInstalls -> updater.onInstallMessage(
+                        "Waiting on the tablet: Android has to allow Home Kiosk to install apps first (Settings, Updates, Install unknown apps), then the update can be confirmed."
+                    )
+                    locked -> updater.onInstallMessage("Waiting on the tablet: unlock it, then confirm the update.")
+                    else -> updater.onInstallMessage("Waiting for the update to be confirmed on the tablet.")
+                }
             }
             // Normally never seen: Android has already replaced the app by then.
             PackageInstaller.STATUS_SUCCESS -> updater.onInstallMessage("Installed.")
