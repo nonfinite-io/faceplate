@@ -35,6 +35,10 @@ class LightChangeDetector(
     var lux: Double? = null
         private set
 
+    /** How far the last reading was from the settled level, in stops: what is compared with [thresholdStops]. */
+    var changeStops = 0.0
+        private set
+
     fun suppress(untilMs: Long) {
         suppressUntilMs = maxOf(suppressUntilMs, untilMs)
     }
@@ -51,7 +55,8 @@ class LightChangeDetector(
         }
         val dt = (nowMs - lastMs).coerceAtLeast(0)
         lastMs = nowMs
-        val jumped = abs(log - prev) > thresholdStops
+        changeStops = abs(log - prev)
+        val jumped = changeStops > thresholdStops
         val alpha = if (jumped) 1.0 else (dt / smoothingTauMs).coerceIn(0.0, 1.0)
         smoothedLog = prev + alpha * (log - prev)
         return jumped && nowMs >= suppressUntilMs

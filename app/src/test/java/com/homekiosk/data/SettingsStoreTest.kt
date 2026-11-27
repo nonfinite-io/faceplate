@@ -57,6 +57,9 @@ class SettingsStoreTest {
         assertEquals("officetab", s.deviceId)
         assertEquals(40, KioskSettings(soundThreshold = 500).normalized().soundThreshold)
         assertEquals(3, KioskSettings(soundThreshold = 0).normalized().soundThreshold)
+        assertEquals(4f, KioskSettings(lightChangeThreshold = 50f).normalized().lightChangeThreshold)
+        assertEquals(0.5f, KioskSettings(lightChangeThreshold = 0f).normalized().lightChangeThreshold)
+        assertEquals(1.5f, KioskSettings(lightChangeThreshold = Float.NaN).normalized().lightChangeThreshold)
     }
 
     @Test

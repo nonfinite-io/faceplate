@@ -60,6 +60,11 @@ data class KioskSettings(
     /** Wake the screen when the room lights change (lights switched on, curtains opened). */
     val wakeOnLightChange: Boolean = false,
     /**
+     * How big a jump in room light counts as "the lights changed", in photographic stops (1 stop = twice or half the
+     * light): lower = more sensitive.
+     */
+    val lightChangeThreshold: Float = LIGHT_THRESHOLD_DEFAULT,
+    /**
      * Wake the screen when the microphone hears a sound that stands out from the room's background. Only the loudness
      * is measured on the tablet; nothing is recorded or sent. Off until switched on (it needs the microphone permission).
      */
@@ -135,6 +140,9 @@ data class KioskSettings(
         const val SOUND_THRESHOLD_MIN = 3
         const val SOUND_THRESHOLD_MAX = 40
         const val SOUND_THRESHOLD_DEFAULT = 12
+        const val LIGHT_THRESHOLD_MIN = 0.5f
+        const val LIGHT_THRESHOLD_MAX = 4f
+        const val LIGHT_THRESHOLD_DEFAULT = 1.5f
 
         /** `http://host:8123/lovelace/0` -> `http://host:8123`; "" when it isn't a URL. */
         fun originOf(url: String): String = runCatching {
@@ -184,6 +192,7 @@ class SettingsStore(context: Context) {
             motionDetection = getBoolean(K_MOTION, d.motionDetection),
             motionSensitivity = enum(getString(K_MOTION_SENSITIVITY, null), d.motionSensitivity),
             wakeOnLightChange = getBoolean(K_WAKE_ON_LIGHT, d.wakeOnLightChange),
+            lightChangeThreshold = getFloat(K_LIGHT_THRESHOLD, d.lightChangeThreshold),
             soundDetection = getBoolean(K_SOUND, d.soundDetection),
             soundThreshold = getInt(K_SOUND_THRESHOLD, d.soundThreshold),
             motionSensor = getBoolean(K_MOTION_SENSOR, d.motionSensor),
@@ -225,6 +234,7 @@ class SettingsStore(context: Context) {
         putBoolean(K_MOTION, s.motionDetection)
         putString(K_MOTION_SENSITIVITY, s.motionSensitivity.name)
         putBoolean(K_WAKE_ON_LIGHT, s.wakeOnLightChange)
+        putFloat(K_LIGHT_THRESHOLD, s.lightChangeThreshold)
         putBoolean(K_SOUND, s.soundDetection)
         putInt(K_SOUND_THRESHOLD, s.soundThreshold)
         putBoolean(K_MOTION_SENSOR, s.motionSensor)
@@ -268,6 +278,7 @@ class SettingsStore(context: Context) {
         private const val K_MOTION = "motionDetection"
         private const val K_MOTION_SENSITIVITY = "motionSensitivity"
         private const val K_WAKE_ON_LIGHT = "wakeOnLightChange"
+        private const val K_LIGHT_THRESHOLD = "lightChangeThresholdStops"
         private const val K_SOUND = "soundDetection"
         private const val K_SOUND_THRESHOLD = "soundThresholdDb"
         private const val K_MOTION_SENSOR = "motionSensor"
@@ -303,6 +314,8 @@ class SettingsStore(context: Context) {
             screensaverBrightness = screensaverBrightness.coerceIn(0, 100),
             screenOffAfterSec = screenOffAfterSec.coerceIn(0, 86_400),
             soundThreshold = soundThreshold.coerceIn(KioskSettings.SOUND_THRESHOLD_MIN, KioskSettings.SOUND_THRESHOLD_MAX),
+            lightChangeThreshold = lightChangeThreshold.takeIf { it.isFinite() }
+                ?.coerceIn(KioskSettings.LIGHT_THRESHOLD_MIN, KioskSettings.LIGHT_THRESHOLD_MAX) ?: KioskSettings.LIGHT_THRESHOLD_DEFAULT,
             tabletTtsEngine = tabletTtsEngine.trim(),
             tabletTtsVoice = tabletTtsVoice.trim(),
             tabletTtsRate = tabletTtsRate.coerceIn(0.5f, 2f),
