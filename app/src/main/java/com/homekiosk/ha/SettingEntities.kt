@@ -154,6 +154,7 @@ object SettingEntities {
             0.0, KioskSettings.STREAM_PORT_MAX.toDouble(), 1.0, null,
             { it.streamHttpPort.toDouble() },
         ) { s, v -> s.copy(streamHttpPort = v.roundToInt()) },
+        SettingEntity.Toggle("stream_onvif", "Camera stream ONVIF", "mdi:radar", { it.streamOnvif }) { s, v -> s.copy(streamOnvif = v) },
         SettingEntity.Line("stream_path", "Camera stream path", "mdi:link-variant", { it.streamPath }) { s, v -> if (v.isEmpty()) null else s.copy(streamPath = v) },
         // Speech
         choice<SpeechSource>("speech_source", "Speech source", "mdi:account-voice", { it.label }, { it.speechSource }) { s, v -> s.copy(speechSource = v) },

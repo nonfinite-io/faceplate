@@ -384,6 +384,10 @@ fun SettingsScreen(
                                                 val mjpeg = StreamAddresses.mjpeg(ipAddress, settings.streamHttpPort)
                                                 StatusRow("Still picture (JPEG)", snapshot) { Button(onClick = { copy(snapshot) }) { Text(if (copied == snapshot) "Copied" else "Copy") } }
                                                 StatusRow("Motion JPEG", mjpeg) { Button(onClick = { copy(mjpeg) }) { Text(if (copied == mjpeg) "Copied" else "Copy") } }
+                                                if (settings.streamOnvif) {
+                                                    val onvif = StreamAddresses.onvif(ipAddress, settings.streamHttpPort)
+                                                    StatusRow("ONVIF", onvif) { Button(onClick = { copy(onvif) }) { Text(if (copied == onvif) "Copied" else "Copy") } }
+                                                }
                                             }
                                             Hint(
                                                 "Blue Iris: add a camera, Network IP, type the tablet's address with port ${settings.streamPort}, the user name and password, " +
@@ -417,8 +421,14 @@ fun SettingsScreen(
                                                 TextRow("Pictures port (HTTP)", settings.streamHttpPort.toString(), KeyboardType.Number) { v -> v.toIntOrNull()?.let { p -> update { it.copy(streamHttpPort = p) } } }
                                             }
                                         }
+                                        SwitchRow(
+                                            "Let recorders find the camera (ONVIF)",
+                                            "ONVIF-compatible: a recorder's camera search finds the tablet and, with the user name and password, reads the stream's " +
+                                                "address by itself. In Blue Iris: Find/inspect, with port ${settings.streamHttpPort} as the HTTP port. Needs the pictures port.",
+                                            settings.streamOnvif,
+                                        ) { v -> update { it.copy(streamOnvif = v) } }
                                         Hint(
-                                            "Ports from ${KioskSettings.STREAM_PORT_MIN} up. Pictures port 0 switches the still picture and Motion JPEG off. " +
+                                            "Ports from ${KioskSettings.STREAM_PORT_MIN} up. Pictures port 0 switches the still picture, Motion JPEG and ONVIF off. " +
                                                 "Up to ${RtspServer.MAX_VIEWERS} viewers at once. Nothing is encrypted: this is for the home network, not the internet."
                                         )
                                     }
