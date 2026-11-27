@@ -64,9 +64,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
         cameraPermission.value = Permissions.granted(this, Manifest.permission.CAMERA)
         device.refreshPermissions()
+        // Android 17: the first load failed without the local network permission; now the dashboard can be reached.
+        if (results[Permissions.ACCESS_LOCAL_NETWORK] == true) web.reload()
     }
 
     private val host = object : KioskHost {

@@ -85,6 +85,26 @@ the broker (and, when you switch the camera stream on, to the recorder that logs
 The device appears in Home Assistant under Settings → Devices & services → MQTT within seconds, named after the
 tablet (change the name in Settings → MQTT link; entity ids follow it).
 
+### On a tablet that isn't a Fire
+
+The app runs on any Android from 9 up to the newest. A few things differ from Fire OS:
+
+- **Android 17 and later** ask, when the app first opens, whether Home Kiosk may reach devices on the local network.
+  Allow it: Home Assistant, the MQTT broker and the camera stream are all on the home network, and without it the
+  dashboard doesn't load. Later: the tablet's Settings → Apps → Home Kiosk → Permissions.
+- **Android 13 and later** grey out the Accessibility switch (*Return to the kiosk*) and *Display over other apps*
+  for an app installed from a file: open the tablet's Settings → Apps → Home Kiosk, the ⋮ menu, *Allow restricted
+  settings*, then switch them on. An app installed with `adb install` usually isn't restricted.
+- **Kiosk mode** can simply be the home screen: Android asks which home app to use the first time Home is pressed
+  (pick Home Kiosk, *Always*). *Return to the kiosk* is only needed where the tablet doesn't offer that.
+- **Full lock** (step 5) works on a tablet without accounts (remove the Google account first, add it back after if
+  you want it).
+- **Updates** install without a prompt from Android 12 on, see [Updates](#updates).
+- **Google's developer verification** (phones and tablets with Google Play; being introduced country by country
+  from late 2026): Android may refuse to install an app whose developer hasn't registered it with Google.
+  `adb install` is not affected, and Google offers a free registration for an app used on a handful of devices.
+  Fire tablets are not affected.
+
 ## Speech (a Google voice, tablet offline)
 
 Two ways, chosen in Settings → Speech:
@@ -272,9 +292,11 @@ The tablet updates itself from Home Assistant, so after the first install it nev
   only to a caller that is logged in to Home Assistant. The tablet uses its **long-lived access token** (Settings →
   Home Assistant in the app; the same one speech through Home Assistant uses). Without a token the tablet cannot
   update, and says so in *Update status*. The token is sent to Home Assistant's own address and nowhere else.
-- **Device owner** tablets install silently. Without device owner, Android shows its own "update this app?" prompt on
-  the tablet and someone has to tap *Update*; the first time it also asks to allow Home Kiosk under *Install unknown
-  apps* (Settings → Updates → Allow in the app).
+- **Device owner** tablets install silently, and so do tablets on **Android 12 or later**, where an app may update
+  itself without a prompt (allow Home Kiosk under *Install unknown apps* once: Settings → Updates → Allow in the
+  app). On Android 9 to 11 without device owner (Fire OS 7 and 8), Android shows its own "update this app?" prompt
+  on the tablet and someone has to tap *Update*; the first time it also asks to allow Home Kiosk under *Install
+  unknown apps*.
 - **Signing**: Android refuses an update signed with a different key. Releases built by
   `.github/workflows/release.yml` all use the one key from `scripts/create-release-key.sh`. A tablet running a debug
   build (CI artifact, Android Studio) has to be moved to a release build once, by hand: uninstall, `adb install` the
