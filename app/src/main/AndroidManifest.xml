@@ -4,6 +4,9 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Android 17 and later: Home Assistant, the MQTT broker and the camera stream are all on the home network, and
+         the app only reaches them with this (asked for when the app first opens; system/Permissions). -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- The Wi-Fi signal and link speed sensors in Home Assistant (a normal permission; the network's name isn't read). -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- Front camera: wakes the screen when someone walks up (frames never leave the tablet) and the camshot the
@@ -31,6 +34,8 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Updates from Home Assistant (update/Updater): the app installs its own newer version. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Android 12 and later: an app that updates itself may do so without the "update this app?" prompt. -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- Package visibility (Android 11+): the tablet's text-to-speech engines (Google's, Amazon's) must be visible. -->
     <queries>
