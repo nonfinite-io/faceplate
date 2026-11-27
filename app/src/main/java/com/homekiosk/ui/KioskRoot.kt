@@ -52,7 +52,15 @@ import java.util.Date
 
 /** The whole screen: the page, then the overlays on top of it, then the settings when open. */
 @Composable
-fun KioskRoot(graph: Graph, web: KioskWebView, cameraPermission: Boolean, onRequestCamera: () -> Unit, onExit: () -> Unit) {
+fun KioskRoot(
+    graph: Graph,
+    web: KioskWebView,
+    cameraPermission: Boolean,
+    onRequestCamera: () -> Unit,
+    microphonePermission: Boolean,
+    onRequestMicrophone: () -> Unit,
+    onExit: () -> Unit,
+) {
     val device = graph.device
     val settings by graph.settings.settings.collectAsStateWithLifecycle()
     val screen by device.screen.state.collectAsStateWithLifecycle()
@@ -104,6 +112,8 @@ fun KioskRoot(graph: Graph, web: KioskWebView, cameraPermission: Boolean, onRequ
                     graph = graph,
                     cameraPermission = cameraPermission,
                     onRequestCamera = onRequestCamera,
+                    microphonePermission = microphonePermission,
+                    onRequestMicrophone = onRequestMicrophone,
                     onClose = { device.openSettings.value = false; pinAsked = false },
                     onExit = onExit,
                 )

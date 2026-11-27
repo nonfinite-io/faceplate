@@ -9,6 +9,8 @@ class Topics(val deviceId: String, val discoveryPrefix: String = "homeassistant"
     val state = "$base/state"
     /** `ON` whenever movement is seen; Home Assistant turns the sensor off by itself after [Discovery.MOTION_OFF_DELAY_SEC]. */
     val motion = "$base/motion"
+    /** `ON` whenever the microphone hears a sound; Home Assistant turns the sensor off by itself, as with [motion]. */
+    val sound = "$base/sound"
     /** The latest front-camera frame, JPEG bytes. */
     val camera = "$base/camera"
     /** The latest screenshot, JPEG bytes. */

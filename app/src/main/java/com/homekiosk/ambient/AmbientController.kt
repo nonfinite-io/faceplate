@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.log10
+import kotlin.math.roundToInt
 
 /** What the tablet's own sensors currently see. */
 data class Ambient(
@@ -16,11 +17,15 @@ data class Ambient(
     /** Fraction of the camera grid that moved in the last frame. */
     val presenceLevel: Float = 0f,
     val cameraActive: Boolean = false,
+    /** The microphone is delivering loudness readings (wake on sound). */
+    val micActive: Boolean = false,
+    /** How many dB the room is above its usual background right now; 0 while the microphone is off. */
+    val soundOverDb: Int = 0,
 )
 
 /**
- * Uses the tablet's own sensors like a wall panel does: someone walking up or the lights changing wakes the screen,
- * and the brightness can follow the room light.
+ * Uses the tablet's own sensors like a wall panel does: someone walking up, a sound in the room or the lights changing
+ * wakes the screen, and the brightness can follow the room light.
  */
 class AmbientController(
     context: Context,
@@ -29,6 +34,10 @@ class AmbientController(
     private val onWake: (reason: String) -> Unit,
     /** Called (from the camera thread) with the frame time whenever movement is seen, wake or not. */
     private val onMotion: (timeMs: Long) -> Unit = {},
+    /** Called (from the microphone thread) with the time whenever a sound stands out from the room's background. */
+    private val onSound: (timeMs: Long) -> Unit = {},
+    /** True while the tablet itself is playing something, which the microphone would otherwise hear as a sound. */
+    private val ownSound: () -> Boolean = { false },
 ) {
     private val presence = PresenceDetector(PresenceThresholds.of(settings.value.motionSensitivity))
     private val lightChange = LightChangeDetector(LIGHT_CHANGE_STOPS)
@@ -37,6 +46,8 @@ class AmbientController(
     private val steadyLux = SteadyLux()
     private val lightSensor = LightSensorSource(context) { onLux(it, LightSource.SENSOR) }
     val camera = CameraWatcher(context, ::onCameraFrame)
+    private val sound = SoundDetector(settings.value.soundThreshold)
+    val microphone = SoundWatcher(context, ::onSoundLevel, ::onMicrophoneActive)
 
     private var lightSource = LightSource.NONE
     private val _ambient = MutableStateFlow(Ambient())
@@ -96,8 +107,34 @@ class AmbientController(
         CameraLux.estimate(frame.meanY, frame.exposureNs, frame.iso)?.let { onLux(it, LightSource.CAMERA) }
     }
 
+    /** Runs on the microphone thread, ten times a second: keep it light. */
+    private fun onSoundLevel(levelDb: Double, timeMs: Long) {
+        val candidate = synchronized(this) {
+            sound.thresholdDb = settings.value.soundThreshold // applied live
+            val candidate = sound.process(levelDb, timeMs)
+            val over = sound.overDb.roundToInt().coerceAtLeast(0)
+            if (_ambient.value.soundOverDb != over) _ambient.value = _ambient.value.copy(soundOverDb = over)
+            candidate
+        }
+        if (!candidate) return
+        // Asked only when something was heard: what the tablet says or plays itself is not a sound in the room.
+        if (ownSound()) {
+            synchronized(this) { sound.suppress(timeMs + OWN_SOUND_GRACE_MS) }
+            return
+        }
+        onSound(timeMs)
+        if (settings.value.soundDetection) onWake("sound")
+    }
+
+    /** Runs on the microphone thread. A restarted microphone learns the room's background anew. */
+    private fun onMicrophoneActive(on: Boolean) = synchronized(this) {
+        sound.reset()
+        _ambient.value = _ambient.value.copy(micActive = on, soundOverDb = 0)
+    }
+
     companion object {
         private const val SELF_CHANGE_GRACE_MS = 2500L
+        private const val OWN_SOUND_GRACE_MS = 1000L
         /** A jump in room light of more than this many photographic stops counts as "the lights changed". */
         private const val LIGHT_CHANGE_STOPS = 1.5
 

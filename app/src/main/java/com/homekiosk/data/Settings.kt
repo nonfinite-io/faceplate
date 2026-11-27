@@ -59,6 +59,13 @@ data class KioskSettings(
     val motionSensitivity: Sensitivity = Sensitivity.MEDIUM,
     /** Wake the screen when the room lights change (lights switched on, curtains opened). */
     val wakeOnLightChange: Boolean = false,
+    /**
+     * Wake the screen when the microphone hears a sound that stands out from the room's background. Only the loudness
+     * is measured on the tablet; nothing is recorded or sent. Off until switched on (it needs the microphone permission).
+     */
+    val soundDetection: Boolean = false,
+    /** How many dB above the room's background a sound has to be to wake the screen: lower = more sensitive. */
+    val soundThreshold: Int = SOUND_THRESHOLD_DEFAULT,
     // Speech
     val speechSource: SpeechSource = SpeechSource.HOME_ASSISTANT,
     /** The tablet engine's package; empty = Google's when installed, else the system default. */
@@ -109,6 +116,10 @@ data class KioskSettings(
     val mqttHostOrDefault: String get() = mqttHost.ifBlank { hostOf(haBaseUrl) }
 
     companion object {
+        const val SOUND_THRESHOLD_MIN = 3
+        const val SOUND_THRESHOLD_MAX = 40
+        const val SOUND_THRESHOLD_DEFAULT = 12
+
         /** `http://host:8123/lovelace/0` -> `http://host:8123`; "" when it isn't a URL. */
         fun originOf(url: String): String = runCatching {
             val u = URI(url.trim())
@@ -157,6 +168,8 @@ class SettingsStore(context: Context) {
             motionDetection = getBoolean(K_MOTION, d.motionDetection),
             motionSensitivity = enum(getString(K_MOTION_SENSITIVITY, null), d.motionSensitivity),
             wakeOnLightChange = getBoolean(K_WAKE_ON_LIGHT, d.wakeOnLightChange),
+            soundDetection = getBoolean(K_SOUND, d.soundDetection),
+            soundThreshold = getInt(K_SOUND_THRESHOLD, d.soundThreshold),
             speechSource = enum(getString(K_SPEECH_SOURCE, null), d.speechSource),
             tabletTtsEngine = getString(K_TABLET_TTS_ENGINE, d.tabletTtsEngine) ?: d.tabletTtsEngine,
             tabletTtsVoice = getString(K_TABLET_TTS_VOICE, d.tabletTtsVoice) ?: d.tabletTtsVoice,
@@ -193,6 +206,8 @@ class SettingsStore(context: Context) {
         putBoolean(K_MOTION, s.motionDetection)
         putString(K_MOTION_SENSITIVITY, s.motionSensitivity.name)
         putBoolean(K_WAKE_ON_LIGHT, s.wakeOnLightChange)
+        putBoolean(K_SOUND, s.soundDetection)
+        putInt(K_SOUND_THRESHOLD, s.soundThreshold)
         putString(K_SPEECH_SOURCE, s.speechSource.name)
         putString(K_TABLET_TTS_ENGINE, s.tabletTtsEngine)
         putString(K_TABLET_TTS_VOICE, s.tabletTtsVoice)
@@ -231,6 +246,8 @@ class SettingsStore(context: Context) {
         private const val K_MOTION = "motionDetection"
         private const val K_MOTION_SENSITIVITY = "motionSensitivity"
         private const val K_WAKE_ON_LIGHT = "wakeOnLightChange"
+        private const val K_SOUND = "soundDetection"
+        private const val K_SOUND_THRESHOLD = "soundThresholdDb"
         private const val K_SPEECH_SOURCE = "speechSource"
         private const val K_TABLET_TTS_ENGINE = "tabletTtsEngine"
         private const val K_TABLET_TTS_VOICE = "tabletTtsVoice"
@@ -260,6 +277,7 @@ class SettingsStore(context: Context) {
             screensaverAfterSec = screensaverAfterSec.coerceIn(0, 86_400),
             screensaverBrightness = screensaverBrightness.coerceIn(0, 100),
             screenOffAfterSec = screenOffAfterSec.coerceIn(0, 86_400),
+            soundThreshold = soundThreshold.coerceIn(KioskSettings.SOUND_THRESHOLD_MIN, KioskSettings.SOUND_THRESHOLD_MAX),
             tabletTtsEngine = tabletTtsEngine.trim(),
             tabletTtsVoice = tabletTtsVoice.trim(),
             tabletTtsRate = tabletTtsRate.coerceIn(0.5f, 2f),
