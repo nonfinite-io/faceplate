@@ -1,4 +1,4 @@
-"""Home Kiosk: keeps the newest app release in Home Assistant and hands it to the tablets, which have to log in for it."""
+"""Home Kiosk: keeps the newest app release and the tablets' settings backups in Home Assistant; a tablet has to log in for either."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import os
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
+from .backup import BackupFileView, BackupListView, BackupSaveView
 from .const import DOMAIN
 from .coordinator import HomeKioskConfigEntry, HomeKioskCoordinator
 from .http import UpdateFileView
@@ -20,7 +21,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomeKioskConfigEntry) ->
     await hass.async_add_executor_job(lambda: os.makedirs(coordinator.folder, exist_ok=True))
     if DOMAIN not in hass.data:  # a view stays registered for as long as Home Assistant runs
         hass.data[DOMAIN] = True
-        hass.http.register_view(UpdateFileView(coordinator.folder))
+        # The backup list first: its address would also fit the update files' /api/homekiosk/<file>.
+        for view in (BackupListView, BackupSaveView, BackupFileView, UpdateFileView):
+            hass.http.register_view(view(coordinator.folder))
 
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator

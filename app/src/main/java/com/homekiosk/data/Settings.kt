@@ -178,6 +178,39 @@ class SettingsStore(context: Context) {
         _settings.value = next
     }
 
+    /** The settings exactly as they are stored (key to String, Int, Boolean or Float): what a backup holds. */
+    @Synchronized
+    fun stored(): Map<String, Any?> = HashMap(prefs.all)
+
+    /**
+     * Puts back [values] from a backup and returns how many were applied. A value only replaces a setting this version
+     * stores, and only with the same type, so a damaged or foreign file can't leave something unreadable behind;
+     * keys for which [skip] is true (the secrets) and settings the backup doesn't have stay as they are. Everything is
+     * clamped to its range as usual.
+     */
+    @Synchronized
+    fun restore(values: Map<String, Any>, skip: (String) -> Boolean): Int {
+        val current = _settings.value
+        save(current) // every setting is stored now, so each key's type is known
+        val known = prefs.all
+        val accepted = values.filter { (key, value) -> !skip(key) && known[key]?.javaClass == value.javaClass }
+        prefs.edit {
+            accepted.forEach { (key, value) ->
+                when (value) {
+                    is String -> putString(key, value)
+                    is Int -> putInt(key, value)
+                    is Boolean -> putBoolean(key, value)
+                    is Float -> putFloat(key, value)
+                }
+            }
+        }
+        val loaded = load()
+        val next = if (loaded.deviceId.isBlank()) loaded.copy(deviceId = current.deviceId) else loaded
+        save(next)
+        _settings.value = next
+        return accepted.size
+    }
+
     private fun load(): KioskSettings = with(prefs) {
         val d = KioskSettings()
         KioskSettings(

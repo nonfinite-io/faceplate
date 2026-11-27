@@ -91,4 +91,31 @@ class SettingsStoreTest {
         assertEquals("", KioskSettings(startUrl = "not a url").haBaseUrl)
         assertEquals("", KioskSettings.originOf(""))
     }
+
+    @Test
+    fun `a restore puts settings back, keeps the secrets and refuses what doesn't fit`() {
+        val context = RuntimeEnvironment.getApplication()
+        val store = SettingsStore(context)
+        store.update { it.copy(startUrl = "http://ha:8123/a", screenBrightness = 40, kioskMode = true, tabletTtsRate = 1.5f, haToken = "token", mqttPassword = "pw", settingsPin = "1234", deviceId = "kitchen") }
+        val saved = HashMap(store.stored()).filterValues { it != null }.mapValues { it.value as Any }
+        store.update { it.copy(startUrl = "http://ha:8123/b", screenBrightness = 90, kioskMode = false, tabletTtsRate = 1f, haToken = "newer", mqttPassword = "newer", settingsPin = "9", deviceId = "other") }
+
+        val secret = { key: String -> key == "haToken" || key == "mqttPassword" || key == "settingsPin" }
+        val applied = store.restore(saved + mapOf("mqttPort" to "1883", "screenOffAfterSec" to 999_999, "unknownSetting" to "x"), secret)
+        assertEquals(saved.size - 3 - 1, applied) // not the three secrets, not the port given as text
+
+        for (s in listOf(store.settings.value, SettingsStore(context).settings.value)) {
+            assertEquals("http://ha:8123/a", s.startUrl)
+            assertEquals(40, s.screenBrightness)
+            assertEquals(true, s.kioskMode)
+            assertEquals(1.5f, s.tabletTtsRate)
+            assertEquals("kitchen", s.deviceId)
+            assertEquals("newer", s.haToken)
+            assertEquals("newer", s.mqttPassword)
+            assertEquals("9", s.settingsPin)
+            assertEquals(1883, s.mqttPort)
+            assertEquals(86_400, s.screenOffAfterSec) // clamped as usual
+        }
+        assertEquals(false, store.stored().containsKey("unknownSetting"))
+    }
 }

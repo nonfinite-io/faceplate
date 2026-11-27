@@ -17,3 +17,8 @@ API_PATH = "/api/homekiosk"
 LEGACY_WWW_FOLDER = "homekiosk"
 FIRST_VERSION_WITH_LOGIN = (0, 3, 2)
 MANIFEST_NAME = "latest.json"
+
+# Settings backups the tablets send: <config>/homekiosk/backups/<device id>/<time>.json, the newest BACKUPS_KEPT each.
+BACKUP_FOLDER = "backups"
+BACKUPS_KEPT = 20
+MAX_BACKUP_BYTES = 256 * 1024
