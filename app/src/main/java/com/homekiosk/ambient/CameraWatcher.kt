@@ -103,69 +103,28 @@ class CameraWatcher(private val context: Context, private val onFrame: (Frame) -
             val now = SystemClock.elapsedRealtime()
             if (now - lastFrameMs < FRAME_INTERVAL_MS) return
             lastFrameMs = now
-            val plane = it.planes[0] // Y (luma)
-            val buffer = plane.buffer
-            val rowStride = plane.rowStride
-            val pixelStride = plane.pixelStride
-            val w = it.width
-            val h = it.height
-            val sums = FloatArray(GRID_W * GRID_H)
-            val counts = IntArray(GRID_W * GRID_H)
-            var total = 0.0
-            var n = 0
-            var y = 0
-            while (y < h) {
-                val gy = y * GRID_H / h
-                var x = 0
-                while (x < w) {
-                    val v = buffer.get(y * rowStride + x * pixelStride).toInt() and 0xFF
-                    val cell = gy * GRID_W + x * GRID_W / w
-                    sums[cell] += v.toFloat()
-                    counts[cell]++
-                    total += v
-                    n++
-                    x += STEP
-                }
-                y += STEP
-            }
-            for (i in sums.indices) if (counts[i] > 0) sums[i] /= counts[i]
-            latest = Latest(toNv21(it), w, h, it.imageInfo.rotationDegrees)
-            onFrame(Frame(sums, if (n > 0) total / n else 0.0, exposureNs, iso, now))
+            val y = it.planes[0]
+            val grid = Luma.grid(y.buffer, y.rowStride, y.pixelStride, it.width, it.height)
+            latest = Latest(toNv21(it), it.width, it.height, it.imageInfo.rotationDegrees)
+            onFrame(Frame(grid.cells, grid.mean, exposureNs, iso, now))
         }
     }
 
     companion object {
         private const val TAG = "CameraWatcher"
-        private const val GRID_W = 32
-        private const val GRID_H = 24
-        private const val STEP = 4
         private const val FRAME_INTERVAL_MS = 250L
 
         /** Packs a YUV_420_888 image into NV21 (Y plane, then interleaved V/U), what [YuvImage] compresses. */
         fun toNv21(image: ImageProxy): ByteArray {
-            val w = image.width
-            val h = image.height
-            val out = ByteArray(w * h * 3 / 2)
-            val yPlane = image.planes[0]
-            val yBuf = yPlane.buffer
-            var o = 0
-            for (row in 0 until h) {
-                val base = row * yPlane.rowStride
-                for (col in 0 until w) out[o++] = yBuf.get(base + col * yPlane.pixelStride)
-            }
-            val uPlane = image.planes[1]
-            val vPlane = image.planes[2]
-            val uBuf = uPlane.buffer
-            val vBuf = vPlane.buffer
-            for (row in 0 until h / 2) {
-                val uBase = row * uPlane.rowStride
-                val vBase = row * vPlane.rowStride
-                for (col in 0 until w / 2) {
-                    out[o++] = vBuf.get(vBase + col * vPlane.pixelStride)
-                    out[o++] = uBuf.get(uBase + col * uPlane.pixelStride)
-                }
-            }
-            return out
+            val y = image.planes[0]
+            val u = image.planes[1]
+            val v = image.planes[2]
+            return Luma.nv21(
+                image.width, image.height,
+                y.buffer, y.rowStride, y.pixelStride,
+                u.buffer, u.rowStride, u.pixelStride,
+                v.buffer, v.rowStride, v.pixelStride,
+            )
         }
     }
 }

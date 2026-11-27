@@ -17,6 +17,10 @@ import com.homekiosk.ha.KioskSnapshot
 import com.homekiosk.kiosk.Kiosk
 import com.homekiosk.screen.ScreenController
 import com.homekiosk.screen.ScreenPhase
+import com.homekiosk.service.StreamService
+import com.homekiosk.stream.CameraStream
+import com.homekiosk.stream.StreamConfig
+import com.homekiosk.stream.StreamState
 import com.homekiosk.system.Permissions
 import com.homekiosk.ui.MainActivity
 import com.homekiosk.update.Updater
@@ -83,6 +87,9 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
     val moved: SharedFlow<Long> = _moved.asSharedFlow()
     /** The hardware sensors Home Assistant gets; the service starts and stops them with the MQTT link. */
     val sensors = SensorHub(context, onMoved = { _moved.tryEmit(it) }, onChange = { touch() })
+    /** The tablet as a network camera for a video recorder; runs inside [StreamService] while it is switched on. */
+    val stream = CameraStream(context, settings.settings, ambient)
+    private val _cameraPermission = MutableStateFlow(Permissions.granted(context, Manifest.permission.CAMERA))
     private val _microphonePermission = MutableStateFlow(Permissions.granted(context, Manifest.permission.RECORD_AUDIO))
     /** The microphone permission as last seen; the activity calls [refreshPermissions] when it may have changed. */
     val microphonePermission: StateFlow<Boolean> = _microphonePermission.asStateFlow()
@@ -117,16 +124,48 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
         // The microphone listens exactly while wake on sound or sound sensing is on (and permitted): also with the
         // display off, which is when a sound is the only thing left that can wake it without a touch.
         scope.launch {
-            combine(settings.settings.map { it.microphoneWanted }, _microphonePermission) { on, allowed -> on && allowed }
+            // While the camera stream carries sound it has the microphone and measures the loudness itself.
+            combine(settings.settings.map { it.microphoneWanted to (it.streamReady && it.streamAudio) }, _microphonePermission, _cameraPermission) { (wanted, streamSound), allowed, camera ->
+                wanted && allowed && !(streamSound && camera)
+            }
                 .distinctUntilChanged()
                 .collect { on -> if (on) ambient.microphone.start() else ambient.microphone.stop() }
+        }
+        // The camera stream follows its switch: it needs its login and the camera permission, and every change to its
+        // settings (or to the microphone permission) goes to the service, which restarts what changed.
+        scope.launch {
+            combine(settings.settings.map { Triple(it.streamEnabled, it.streamReady, StreamConfig.of(it)) }.distinctUntilChanged(), _cameraPermission, _microphonePermission) { s, camera, _ -> s to camera }
+                .collect { (s, camera) ->
+                    val (enabled, ready, _) = s
+                    val idle = when {
+                        !enabled -> StreamState.OFF
+                        !ready -> StreamState.NEEDS_LOGIN
+                        !camera -> StreamState.NEEDS_CAMERA
+                        else -> null
+                    }
+                    if (idle == null) {
+                        StreamService.start(context)
+                    } else {
+                        stream.setIdleState(idle)
+                        StreamService.stop(context)
+                    }
+                }
         }
         updater.start()
     }
 
     /** A runtime permission may have been granted or taken away. */
     fun refreshPermissions() {
+        _cameraPermission.value = Permissions.granted(context, Manifest.permission.CAMERA)
         _microphonePermission.value = Permissions.granted(context, Manifest.permission.RECORD_AUDIO)
+    }
+
+    /**
+     * The kiosk came on screen. Android only lets a service use the camera and the microphone in the background when
+     * it was started while the app was visible, so a stream service started at boot is started once more from here.
+     */
+    fun onKioskVisible() {
+        if (settings.settings.value.streamReady && _cameraPermission.value) StreamService.start(context)
     }
 
     fun attach(h: KioskHost) {
@@ -200,8 +239,8 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
             storageFreeGb = runCatching { facts.storage().freeBytes.toDouble() / GIGABYTE }.getOrDefault(0.0),
             uptimeSec = facts.uptimeSeconds(),
             appUptimeSec = facts.appUptimeSeconds(),
-            cameraActive = ambient.camera.active,
-            microphoneActive = ambient.microphone.active,
+            cameraActive = ambient.cameraRunning,
+            microphoneActive = ambient.microphoneRunning,
             audioPlaying = sounds.isAudible,
             onScreen = isOnScreen,
             orientation = facts.orientation(),
@@ -210,8 +249,13 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
             pressureHpa = sensors.pressureHpa,
             ambientTempC = sensors.temperatureC,
             humidityPct = sensors.humidityPercent,
+            streamState = stream.status.value.state.key,
+            streamViewers = stream.status.value.viewers,
         )
     }
+
+    /** The tablet's address on the home network, or "" without one. */
+    fun ipAddress(): String = facts.ip4()
 
     // ---- switches and numbers (Home Assistant entities and the settings page) ----------------------------------------
 
@@ -346,7 +390,7 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
 
     // ---- pictures -------------------------------------------------------------------------------------------------
 
-    fun camshotJpeg(): ByteArray? = ambient.camera.snapshotJpeg()
+    fun camshotJpeg(): ByteArray? = stream.picture()?.jpeg ?: ambient.camera.snapshotJpeg()
 
     /** Driven from a worker thread: PixelCopy answers on the main thread, which must stay free. */
     fun screenshotJpeg(): ByteArray? = host?.screenshotJpeg()

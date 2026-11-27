@@ -10,7 +10,8 @@
          Home Assistant camera entity shows. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Microphone, only when "Wake on sound" is switched on: the loudness of the room wakes the screen. Nothing is
-         recorded, recognized or sent; see ambient/SoundWatcher. -->
+         recorded, recognized or sent; see ambient/SoundWatcher. The camera stream, when it is switched on with sound,
+         is the one thing that sends what the microphone hears (to the recorder that logs in to it). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Turning the screen back on from Home Assistant (the Screen switch); from Android 14 the wake lock only turns the
          display on with TURN_SCREEN_ON as well (a normal permission). -->
@@ -18,6 +19,9 @@
     <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- The camera stream (service/StreamService) keeps the camera and the microphone while the display is off. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -140,6 +144,18 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Home automation link of a wall-mounted kiosk tablet" />
+        </service>
+
+        <!-- The camera stream (Settings > Camera stream): the tablet as a network camera for a video recorder on the
+             home network. Runs only while that is switched on. specialUse is the fallback where Android refuses to
+             start a camera service from the background (after a restart, until the kiosk is on screen). -->
+        <service
+            android:name=".service.StreamService"
+            android:exported="false"
+            android:foregroundServiceType="camera|microphone|specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Camera stream of a wall-mounted kiosk tablet to a video recorder on the home network" />
         </service>
     </application>
 </manifest>

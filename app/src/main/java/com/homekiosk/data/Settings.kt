@@ -36,6 +36,19 @@ enum class ScreenOffMode(val label: String, val description: String) {
     DARK("Dark screen", "Black screen at the lowest backlight. Walking up to the tablet wakes it."),
 }
 
+/** How big the picture of the camera stream is; the camera's nearest size at or below it is used. */
+enum class StreamResolution(val label: String, val width: Int, val height: Int) {
+    SD("640 × 480", 640, 480),
+    HD("1280 × 720", 1280, 720),
+    FULL_HD("1920 × 1080", 1920, 1080),
+}
+
+/** Which camera the stream shows. */
+enum class StreamLens(val label: String) {
+    FRONT("Front"),
+    BACK("Back"),
+}
+
 /** Everything the user can set. One flat object; the settings screen and Home Assistant both edit it. */
 data class KioskSettings(
     /** The page the kiosk shows: usually a Home Assistant dashboard. Empty = the welcome page. */
@@ -121,7 +134,33 @@ data class KioskSettings(
     val updateUrl: String = "",
     /** The welcome page was dismissed by saving a start URL. */
     val setupDone: Boolean = false,
+    // Camera stream: the tablet as a network camera (RTSP) for a video recorder on the home network.
+    /** Off until switched on; it also needs [streamUser] and [streamPassword] before anything is served. */
+    val streamEnabled: Boolean = false,
+    val streamPort: Int = STREAM_PORT_DEFAULT,
+    /** The last part of the stream's address: rtsp://tablet:8554/live. */
+    val streamPath: String = STREAM_PATH_DEFAULT,
+    val streamUser: String = "",
+    val streamPassword: String = "",
+    val streamResolution: StreamResolution = StreamResolution.HD,
+    /** Pictures per second. */
+    val streamFps: Int = STREAM_FPS_DEFAULT,
+    val streamBitrateKbps: Int = STREAM_BITRATE_DEFAULT,
+    val streamLens: StreamLens = StreamLens.FRONT,
+    /** The microphone's sound travels with the picture. */
+    val streamAudio: Boolean = true,
+    /** Where still pictures and MJPEG are served (http://tablet:8080/snapshot.jpg); 0 = not at all. */
+    val streamHttpPort: Int = STREAM_HTTP_PORT_DEFAULT,
 ) {
+    /**
+     * The camera stream is switched on and has its login, so it runs: it then owns the camera (and, with
+     * [streamAudio], the microphone) and feeds the motion and sound detectors itself.
+     */
+    val streamReady: Boolean get() = streamEnabled && streamUser.isNotEmpty() && streamPassword.isNotEmpty()
+
+    /** The microphone permission is needed: for the loudness measuring or for the stream's sound. */
+    val microphoneNeeded: Boolean get() = microphoneWanted || (streamEnabled && streamAudio)
+
     /** The front camera should run: it wakes the screen or feeds Home Assistant's Motion sensor. */
     val cameraWanted: Boolean get() = motionDetection || motionSensor
 
@@ -143,6 +182,18 @@ data class KioskSettings(
         const val LIGHT_THRESHOLD_MIN = 0.5f
         const val LIGHT_THRESHOLD_MAX = 4f
         const val LIGHT_THRESHOLD_DEFAULT = 1.5f
+        const val STREAM_PORT_DEFAULT = 8554
+        const val STREAM_HTTP_PORT_DEFAULT = 8080
+        /** Ports below 1024 are reserved for the system on Android. */
+        const val STREAM_PORT_MIN = 1024
+        const val STREAM_PORT_MAX = 65_535
+        const val STREAM_PATH_DEFAULT = "live"
+        const val STREAM_FPS_MIN = 5
+        const val STREAM_FPS_MAX = 30
+        const val STREAM_FPS_DEFAULT = 15
+        const val STREAM_BITRATE_MIN = 250
+        const val STREAM_BITRATE_MAX = 8000
+        const val STREAM_BITRATE_DEFAULT = 1500
 
         /** `http://host:8123/lovelace/0` -> `http://host:8123`; "" when it isn't a URL. */
         fun originOf(url: String): String = runCatching {
@@ -219,6 +270,17 @@ class SettingsStore(context: Context) {
             settingsPin = getString(K_PIN, d.settingsPin) ?: d.settingsPin,
             updateUrl = getString(K_UPDATE_URL, d.updateUrl) ?: d.updateUrl,
             setupDone = getBoolean(K_SETUP_DONE, d.setupDone),
+            streamEnabled = getBoolean(K_STREAM, d.streamEnabled),
+            streamPort = getInt(K_STREAM_PORT, d.streamPort),
+            streamPath = getString(K_STREAM_PATH, d.streamPath) ?: d.streamPath,
+            streamUser = getString(K_STREAM_USER, d.streamUser) ?: d.streamUser,
+            streamPassword = getString(K_STREAM_PASSWORD, d.streamPassword) ?: d.streamPassword,
+            streamResolution = enum(getString(K_STREAM_RESOLUTION, null), d.streamResolution),
+            streamFps = getInt(K_STREAM_FPS, d.streamFps),
+            streamBitrateKbps = getInt(K_STREAM_BITRATE, d.streamBitrateKbps),
+            streamLens = enum(getString(K_STREAM_LENS, null), d.streamLens),
+            streamAudio = getBoolean(K_STREAM_AUDIO, d.streamAudio),
+            streamHttpPort = getInt(K_STREAM_HTTP_PORT, d.streamHttpPort),
         ).normalized()
     }
 
@@ -261,6 +323,17 @@ class SettingsStore(context: Context) {
         putString(K_PIN, s.settingsPin)
         putString(K_UPDATE_URL, s.updateUrl)
         putBoolean(K_SETUP_DONE, s.setupDone)
+        putBoolean(K_STREAM, s.streamEnabled)
+        putInt(K_STREAM_PORT, s.streamPort)
+        putString(K_STREAM_PATH, s.streamPath)
+        putString(K_STREAM_USER, s.streamUser)
+        putString(K_STREAM_PASSWORD, s.streamPassword)
+        putString(K_STREAM_RESOLUTION, s.streamResolution.name)
+        putInt(K_STREAM_FPS, s.streamFps)
+        putInt(K_STREAM_BITRATE, s.streamBitrateKbps)
+        putString(K_STREAM_LENS, s.streamLens.name)
+        putBoolean(K_STREAM_AUDIO, s.streamAudio)
+        putInt(K_STREAM_HTTP_PORT, s.streamHttpPort)
     }
 
     private inline fun <reified E : Enum<E>> enum(name: String?, default: E): E =
@@ -305,6 +378,17 @@ class SettingsStore(context: Context) {
         private const val K_PIN = "settingsPin"
         private const val K_UPDATE_URL = "updateUrl"
         private const val K_SETUP_DONE = "setupDone"
+        private const val K_STREAM = "streamEnabled"
+        private const val K_STREAM_PORT = "streamPort"
+        private const val K_STREAM_PATH = "streamPath"
+        private const val K_STREAM_USER = "streamUser"
+        private const val K_STREAM_PASSWORD = "streamPassword"
+        private const val K_STREAM_RESOLUTION = "streamResolution"
+        private const val K_STREAM_FPS = "streamFps"
+        private const val K_STREAM_BITRATE = "streamBitrateKbps"
+        private const val K_STREAM_LENS = "streamLens"
+        private const val K_STREAM_AUDIO = "streamAudio"
+        private const val K_STREAM_HTTP_PORT = "streamHttpPort"
 
         /** Clamps every value to its range so a bad command can't store nonsense. */
         fun KioskSettings.normalized(): KioskSettings = copy(
@@ -333,7 +417,20 @@ class SettingsStore(context: Context) {
             deviceName = deviceName.trim(),
             settingsPin = settingsPin.filter { it.isDigit() }.take(8),
             updateUrl = updateUrl.trim(),
-        )
+            streamPort = streamPort.takeIf { it in KioskSettings.STREAM_PORT_MIN..KioskSettings.STREAM_PORT_MAX } ?: KioskSettings.STREAM_PORT_DEFAULT,
+            // Letters, digits and a few signs only: the path is typed into recorders and must survive every one of them.
+            streamPath = streamPath.filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "_-./" }.trim('/')
+                .ifEmpty { KioskSettings.STREAM_PATH_DEFAULT },
+            // No colon (it ends the name in a Basic login), no quotes or spaces (they break a Digest one).
+            streamUser = streamUser.filter { !it.isWhitespace() && it !in ":\"\\" },
+            streamFps = streamFps.coerceIn(KioskSettings.STREAM_FPS_MIN, KioskSettings.STREAM_FPS_MAX),
+            streamBitrateKbps = streamBitrateKbps.coerceIn(KioskSettings.STREAM_BITRATE_MIN, KioskSettings.STREAM_BITRATE_MAX),
+        ).let { s ->
+            // 0 switches the pictures over HTTP off; otherwise a port of its own.
+            val http = s.streamHttpPort
+            val ok = http == 0 || (http in KioskSettings.STREAM_PORT_MIN..KioskSettings.STREAM_PORT_MAX && http != s.streamPort)
+            if (ok) s else s.copy(streamHttpPort = if (s.streamPort == KioskSettings.STREAM_HTTP_PORT_DEFAULT) KioskSettings.STREAM_HTTP_PORT_DEFAULT + 1 else KioskSettings.STREAM_HTTP_PORT_DEFAULT)
+        }
 
         /** Eight hex characters: short enough for topics and entity ids, unique enough for a house. */
         fun newDeviceId(random: SecureRandom = SecureRandom()): String = "%08x".format(random.nextInt())
