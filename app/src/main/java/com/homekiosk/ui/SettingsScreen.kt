@@ -122,6 +122,8 @@ fun SettingsScreen(
     val isDefaultHome = remember(tick) { kiosk.isDefaultHome }
     val homeGuard = remember(tick) { kiosk.isHomeGuardEnabled }
     val overlayAllowed = remember(tick) { Settings.canDrawOverlays(context) }
+    val batteryUnrestricted = remember(tick) { kiosk.isBatteryUnrestricted }
+    var batteryNoPage by remember { mutableStateOf(false) }
     val installsAllowed = remember(tick) { graph.device.updater.canRequestInstalls }
 
     // Home Assistant: connection check and the TTS engines, fetched when the address or token change.
@@ -473,7 +475,7 @@ fun SettingsScreen(
                                                 if (homeGuard) "Allowed. To stop it: Kiosk mode off, or switch it off in the tablet's Settings > Accessibility."
                                                 else "Not allowed yet. Tap Allow, then Services (or Downloaded services) > Home Kiosk: return to the kiosk > on.",
                                             ) {
-                                                if (!homeGuard) OutlinedButton(onClick = { open(kiosk.accessibilitySettingsIntent()) }) { Text("Allow") }
+                                                if (!homeGuard) Button(onClick = { open(kiosk.accessibilitySettingsIntent()) }) { Text("Allow") }
                                             }
                                             Hint(
                                                 (if (kiosk.isFireOs) "Fire OS doesn't let any app replace its home screen, and there is no chooser for it. " else "") +
@@ -488,21 +490,30 @@ fun SettingsScreen(
                                         }
                                         StatusRow("Device admin", if (isAdmin) "Allowed: the screen can be turned off." else "Not allowed: the screen can only go dark.") {
                                             if (isAdmin) TextButton(onClick = { kiosk.removeDeviceAdmin() }) { Text("Remove") }
-                                            else OutlinedButton(onClick = { open(kiosk.addDeviceAdminIntent()) }) { Text("Allow") }
+                                            else Button(onClick = { open(kiosk.addDeviceAdminIntent()) }) { Text("Allow") }
                                         }
                                         StatusRow(
                                             "Device owner",
                                             if (isOwner) "Yes: full kiosk lock (no status bar, home or recents), reboot from Home Assistant."
                                             else "No, and it isn't needed. It can only be set from a computer (adb), on a tablet with no accounts, and adds the full lock.",
                                         ) {}
-                                        StatusRow("Battery", "Keep Android from pausing the app and the Home Assistant link.") {
-                                            OutlinedButton(onClick = { open(kiosk.batteryOptimizationIntent()) }) { Text("Unrestricted") }
+                                        StatusRow(
+                                            "Battery",
+                                            when {
+                                                batteryUnrestricted -> "Unrestricted: the tablet doesn't pause the app or its Home Assistant link."
+                                                batteryNoPage -> "Not unrestricted, and this tablet has no page for it that the app can open. Look in the tablet's Settings > Apps > Home Kiosk > Battery."
+                                                else -> "Not unrestricted: the tablet may pause the app and its Home Assistant link while it sits idle."
+                                            },
+                                        ) {
+                                            if (!batteryUnrestricted) {
+                                                Button(onClick = { batteryNoPage = kiosk.batteryOptimizationIntents().none { open(it).isSuccess } }) { Text("Allow") }
+                                            }
                                         }
                                         StatusRow(
                                             "Display over other apps",
                                             if (overlayAllowed) "Allowed: Home Assistant can bring the app to the front." else "Lets Home Assistant bring the app to the front while another app is open.",
                                         ) {
-                                            if (!overlayAllowed) OutlinedButton(onClick = { open(kiosk.overlayPermissionIntent()) }) { Text("Allow") }
+                                            if (!overlayAllowed) Button(onClick = { open(kiosk.overlayPermissionIntent()) }) { Text("Allow") }
                                         }
                                         SecretRow("Settings PIN", settings.settingsPin.isNotEmpty(), KeyboardType.NumberPassword) { v -> update { it.copy(settingsPin = v) } }
                                         Hint("Asked after the five taps in the top-left corner that open the settings.")
@@ -532,7 +543,7 @@ fun SettingsScreen(
                                                 if (installsAllowed) "Allowed. Android still asks on the tablet to confirm each update; a device owner installs without asking."
                                                 else "Android has to allow Home Kiosk to install its own updates.",
                                             ) {
-                                                if (!installsAllowed) OutlinedButton(onClick = { open(kiosk.installSourcesIntent()) }) { Text("Allow") }
+                                                if (!installsAllowed) Button(onClick = { open(kiosk.installSourcesIntent()) }) { Text("Allow") }
                                             }
                                         }
                                     }
