@@ -318,3 +318,64 @@ async def test_only_the_newest_backups_are_kept(hass, www, github, hass_client):
     assert [b for b in listed if b["device"] == "hall"] == [
         {"device": "hall", "name": "20260301-120000.json", "created": "2026-03-01T12:00:00+00:00", "device_name": "Hall", "app_version": "0.4.0", "automatic": True}
     ]
+
+
+async def test_backups_can_be_deleted(hass, www, github, hass_client, hass_client_no_auth, tmp_path):
+    await _setup(hass)
+    (tmp_path / "secrets.yaml").write_text("x: y")
+    folder = www / "backups"
+    (folder / "kitchen").mkdir(parents=True)
+    (folder / "hall").mkdir()
+    for name in ("20260101-120000.json", "20260102-120000.json", "20260103-120000.json"):
+        (folder / "kitchen" / name).write_text(json.dumps(BACKUP))
+    (folder / "hall" / "20260104-120000.json").write_text(json.dumps({**BACKUP, "device_name": "", "automatic": True}))
+    count, choice = "sensor.home_kiosk_updates_settings_backups", "select.home_kiosk_updates_settings_backup"
+    delete = "button.home_kiosk_updates_delete_selected_backup"
+
+    # The app's way: DELETE, with a login.
+    anyone = await hass_client_no_auth()
+    assert (await anyone.delete("/api/homekiosk/backups/kitchen/20260101-120000.json")).status == 401
+    client = await hass_client()
+    for path in ("kitchen/20260109-120000.json", "kitchen/latest.json", "nobody/20260101-120000.json"):
+        assert (await client.delete(f"/api/homekiosk/backups/{path}")).status == 404
+    assert (await client.delete("/api/homekiosk/backups/kitchen/..%2F..%2F..%2Fsecrets.yaml")).status in (400, 404)
+    assert (tmp_path / "secrets.yaml").exists()
+    response = await client.delete("/api/homekiosk/backups/kitchen/20260101-120000.json")
+    assert response.status == 200
+    assert await response.json() == {"deleted": "20260101-120000.json"}
+    assert not (folder / "kitchen" / "20260101-120000.json").exists()
+    await hass.async_block_till_done()
+    assert hass.states.get(count).state == "3"
+
+    # Home Assistant's own way: pick one in the select, press Delete.
+    state = hass.states.get(choice)
+    assert state.state == "unknown"
+    options = state.attributes["options"]
+    assert len(options) == 3
+    assert options[0].endswith(" · hall · automatic")
+    assert options[1].endswith(" · Kitchen tablet")
+    with pytest.raises(HomeAssistantError):  # nothing picked, nothing deleted
+        await hass.services.async_call("button", "press", {"entity_id": delete}, blocking=True)
+    assert hass.states.get(count).state == "3"
+    await hass.services.async_call("select", "select_option", {"entity_id": choice, "option": options[1]}, blocking=True)
+    state = hass.states.get(choice)
+    assert (state.state, state.attributes["device_id"], state.attributes["file"]) == (options[1], "kitchen", "20260103-120000.json")
+    await hass.services.async_call("button", "press", {"entity_id": delete}, blocking=True)
+    await hass.async_block_till_done()
+    assert not (folder / "kitchen" / "20260103-120000.json").exists()
+    assert hass.states.get(count).state == "2"
+    state = hass.states.get(choice)
+    assert state.state == "unknown"
+    assert state.attributes["options"] == [options[0], options[2]]
+
+    # And the action, for automations.
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call("homekiosk", "delete_backup", {"device_id": "kitchen", "name": "../../secrets.yaml"}, blocking=True)
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call("homekiosk", "delete_backup", {"device_id": "kitchen", "name": "20260109-120000.json"}, blocking=True)
+    await hass.services.async_call("homekiosk", "delete_backup", {"device_id": "hall", "name": "20260104-120000.json"}, blocking=True)
+    await hass.async_block_till_done()
+    assert not (folder / "hall").exists()  # the last one takes the tablet's folder with it
+    assert (tmp_path / "secrets.yaml").exists()
+    assert hass.states.get(count).state == "1"
+    assert hass.states.get("sensor.home_kiosk_updates_last_settings_backup").attributes["file"] == "20260102-120000.json"

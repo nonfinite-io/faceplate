@@ -55,6 +55,8 @@ class HomeKioskCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self.folder = hass.config.path(STORE_FOLDER)
         self.public_folder = hass.config.path("www", LEGACY_WWW_FOLDER)
+        # The backup picked in the "Settings backup" select, as (device, file name); its Delete button removes it.
+        self.chosen_backup: tuple[str, str] | None = None
 
     async def _async_update_data(self) -> dict[str, Any]:
         session = async_get_clientsession(self.hass)

@@ -107,6 +107,23 @@ class Backups(context: Context, private val scope: CoroutineScope, private val s
         }
     }
 
+    /** Removes [info] from Home Assistant; the list is read again either way, so it shows what is really there. */
+    fun delete(info: BackupInfo) {
+        scope.launch {
+            lock.withLock {
+                _state.update { it.copy(busy = true, message = "Deleting…") }
+                val result = runCatching { ha.deleteBackup(info) }
+                val message = result.fold(
+                    { "Deleted the backup from ${SettingsBackup.timeLabel(info.createdMs)}." },
+                    { e -> "The backup wasn't deleted: ${e.message}" },
+                )
+                loadList()
+                // A list that couldn't be read says so itself; otherwise say how the delete went.
+                _state.update { if (it.list == null && result.isSuccess) it.copy(busy = false) else it.copy(busy = false, message = message) }
+            }
+        }
+    }
+
     private suspend fun automaticBackup() {
         if (!_state.value.automatic) return
         val s = settings.settings.value

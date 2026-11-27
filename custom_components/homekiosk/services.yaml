@@ -1,0 +1,18 @@
+delete_backup:
+  name: Delete settings backup
+  description: Removes one settings backup a tablet stored in Home Assistant.
+  fields:
+    device_id:
+      name: Device ID
+      description: The device id of the tablet that made the backup (the device_id attribute of the Last settings backup sensor).
+      required: true
+      example: "kitchen"
+      selector:
+        text:
+    name:
+      name: Backup
+      description: The backup's file name (the file attribute of the Last settings backup sensor).
+      required: true
+      example: "20261127-031500.json"
+      selector:
+        text:
