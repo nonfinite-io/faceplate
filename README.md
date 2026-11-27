@@ -57,7 +57,8 @@ the broker.
      add-on's configuration. The broker is assumed to be on the Home Assistant host.
    *Show the dashboard.*
 3. Log in to Home Assistant on the page once (tick *Keep me logged in*).
-4. Five taps in the top-left corner → **Settings**:
+4. Five taps in the top-left corner → **Settings**. The settings are grouped into tabs, listed down the left side
+   (*Dashboard*, *Screen*, *Wake & sensors*, *Home Assistant*, *Speech*, *Kiosk*, *Updates*, *About*):
    - **Speech**: pick the Home Assistant engine that should speak (the list comes from Home Assistant; add Google
      Translate text-to-speech there first if you want Google's voice), *Test speech*. Or switch to the tablet engine.
    - **Screen**: brightness, screensaver and screen-off timers, what "off" means.
@@ -115,7 +116,7 @@ chime).
 
 ## Wake on sound
 
-Off by default. Switch it on in Settings → Wake (or with the *Wake on sound* switch in Home Assistant) and allow the
+Off by default. Switch it on in Settings → Wake & sensors (or with the *Wake on sound* switch in Home Assistant) and allow the
 **Microphone** when the tablet asks; the question appears on the tablet the first time, also when the switch was
 turned on from Home Assistant.
 
@@ -174,8 +175,8 @@ The camera only runs while the kiosk page is on the tablet's screen.
 
 **Settings.** Everything on the settings page is an entity under the device's *Configuration*: switches (*Auto
 brightness*, *Screensaver clock*, *Wake on movement*, *Wake on sound*, *Wake on light change*, *Kiosk mode*, the
-three above), numbers (*Brightness*, *Screensaver brightness*, the two timers, *Sound wake threshold*, *Tablet speech
-rate* and *pitch*), selects (*Screen off mode*, *Movement sensitivity*, *Speech source*) and texts (*Start page
+three above), numbers (*Brightness*, *Screensaver brightness*, the two timers, *Sound wake threshold*, *Light change
+threshold*, *Tablet speech rate* and *pitch*), selects (*Screen off mode*, *Movement sensitivity*, *Speech source*) and texts (*Start page
 address*, *Home Assistant address*, *Home Assistant speech engine* and *voice*, *Speech language*, *Tablet speech
 engine* and *voice*, *Update file address*, *Device name*). Both sides edit the same stored settings: a change in
 Home Assistant shows on the tablet's settings page at once, and a change on the tablet shows in Home Assistant.
