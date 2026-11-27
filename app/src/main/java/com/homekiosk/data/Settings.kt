@@ -161,6 +161,31 @@ data class KioskSettings(
     val streamHttpPort: Int = STREAM_HTTP_PORT_DEFAULT,
     /** Recorders can find the camera and read its stream address the ONVIF way (needs [streamHttpPort]). */
     val streamOnvif: Boolean = true,
+    // Power saving: while it is active (the switch below, the schedule, or the battery) the parts chosen here are
+    // turned down. The settings themselves stay as they are; see `PowerSaving.effective`.
+    /** The switch: power saving is on until it is switched off again. */
+    val powerSaving: Boolean = false,
+    /** Power saving every day from [powerSaveStartMin] to [powerSaveEndMin] (minutes after midnight, the tablet's clock). */
+    val powerSaveSchedule: Boolean = false,
+    val powerSaveStartMin: Int = POWER_SAVE_START_DEFAULT,
+    val powerSaveEndMin: Int = POWER_SAVE_END_DEFAULT,
+    /** Power saving while the tablet isn't on its charger. */
+    val powerSaveOnBattery: Boolean = false,
+    /** Power saving while the battery is at or below [powerSaveBatteryLevel] %. */
+    val powerSaveLowBattery: Boolean = false,
+    val powerSaveBatteryLevel: Int = POWER_SAVE_BATTERY_DEFAULT,
+    /** While saving: the brightness is capped at [powerSaveBrightness] % and the screen goes off after [powerSaveScreenOffSec]. */
+    val powerSaveScreen: Boolean = true,
+    val powerSaveBrightness: Int = POWER_SAVE_BRIGHTNESS_DEFAULT,
+    val powerSaveScreenOffSec: Int = POWER_SAVE_SCREEN_OFF_DEFAULT,
+    /** While saving: the camera stream is paused. */
+    val powerSaveStream: Boolean = true,
+    /** While saving: the front camera stops watching for movement (no wake on movement, no motion sensing). */
+    val powerSaveMotion: Boolean = true,
+    /** While saving: the microphone stops measuring (no wake on sound, no sound sensing). */
+    val powerSaveSound: Boolean = true,
+    /** While saving: readings go to Home Assistant once a minute and the camera pictures stop. */
+    val powerSaveReporting: Boolean = true,
 ) {
     /**
      * The camera stream is switched on and has its login, so it runs: it then owns the camera (and, with
@@ -213,6 +238,17 @@ data class KioskSettings(
         const val STREAM_BITRATE_MIN = 250
         const val STREAM_BITRATE_MAX = 8000
         const val STREAM_BITRATE_DEFAULT = 1500
+        /** 23:00 and 6:00, in minutes after midnight. */
+        const val POWER_SAVE_START_DEFAULT = 23 * 60
+        const val POWER_SAVE_END_DEFAULT = 6 * 60
+        const val MINUTE_OF_DAY_MAX = 24 * 60 - 1
+        const val POWER_SAVE_BATTERY_MIN = 5
+        const val POWER_SAVE_BATTERY_MAX = 95
+        const val POWER_SAVE_BATTERY_DEFAULT = 30
+        const val POWER_SAVE_BRIGHTNESS_DEFAULT = 20
+        const val POWER_SAVE_SCREEN_OFF_MIN = 5
+        const val POWER_SAVE_SCREEN_OFF_MAX = 3600
+        const val POWER_SAVE_SCREEN_OFF_DEFAULT = 30
 
         /** `http://host:8123/lovelace/0` -> `http://host:8123`; "" when it isn't a URL. */
         fun originOf(url: String): String = runCatching {
@@ -339,6 +375,20 @@ class SettingsStore(context: Context) {
                 if (it == KioskSettings.STREAM_HTTP_PORT_OLD_DEFAULT && !getBoolean(K_STREAM_HTTP_PORT_MOVED, false)) d.streamHttpPort else it
             },
             streamOnvif = getBoolean(K_STREAM_ONVIF, d.streamOnvif),
+            powerSaving = getBoolean(K_POWER_SAVING, d.powerSaving),
+            powerSaveSchedule = getBoolean(K_POWER_SCHEDULE, d.powerSaveSchedule),
+            powerSaveStartMin = getInt(K_POWER_START, d.powerSaveStartMin),
+            powerSaveEndMin = getInt(K_POWER_END, d.powerSaveEndMin),
+            powerSaveOnBattery = getBoolean(K_POWER_ON_BATTERY, d.powerSaveOnBattery),
+            powerSaveLowBattery = getBoolean(K_POWER_LOW_BATTERY, d.powerSaveLowBattery),
+            powerSaveBatteryLevel = getInt(K_POWER_BATTERY_LEVEL, d.powerSaveBatteryLevel),
+            powerSaveScreen = getBoolean(K_POWER_SCREEN, d.powerSaveScreen),
+            powerSaveBrightness = getInt(K_POWER_BRIGHTNESS, d.powerSaveBrightness),
+            powerSaveScreenOffSec = getInt(K_POWER_SCREEN_OFF, d.powerSaveScreenOffSec),
+            powerSaveStream = getBoolean(K_POWER_STREAM, d.powerSaveStream),
+            powerSaveMotion = getBoolean(K_POWER_MOTION, d.powerSaveMotion),
+            powerSaveSound = getBoolean(K_POWER_SOUND, d.powerSaveSound),
+            powerSaveReporting = getBoolean(K_POWER_REPORTING, d.powerSaveReporting),
         ).normalized()
     }
 
@@ -397,6 +447,20 @@ class SettingsStore(context: Context) {
         putInt(K_STREAM_HTTP_PORT, s.streamHttpPort)
         putBoolean(K_STREAM_HTTP_PORT_MOVED, true) // from here on, 8080 is someone's own choice
         putBoolean(K_STREAM_ONVIF, s.streamOnvif)
+        putBoolean(K_POWER_SAVING, s.powerSaving)
+        putBoolean(K_POWER_SCHEDULE, s.powerSaveSchedule)
+        putInt(K_POWER_START, s.powerSaveStartMin)
+        putInt(K_POWER_END, s.powerSaveEndMin)
+        putBoolean(K_POWER_ON_BATTERY, s.powerSaveOnBattery)
+        putBoolean(K_POWER_LOW_BATTERY, s.powerSaveLowBattery)
+        putInt(K_POWER_BATTERY_LEVEL, s.powerSaveBatteryLevel)
+        putBoolean(K_POWER_SCREEN, s.powerSaveScreen)
+        putInt(K_POWER_BRIGHTNESS, s.powerSaveBrightness)
+        putInt(K_POWER_SCREEN_OFF, s.powerSaveScreenOffSec)
+        putBoolean(K_POWER_STREAM, s.powerSaveStream)
+        putBoolean(K_POWER_MOTION, s.powerSaveMotion)
+        putBoolean(K_POWER_SOUND, s.powerSaveSound)
+        putBoolean(K_POWER_REPORTING, s.powerSaveReporting)
     }
 
     private inline fun <reified E : Enum<E>> enum(name: String?, default: E): E =
@@ -457,6 +521,20 @@ class SettingsStore(context: Context) {
         private const val K_STREAM_HTTP_PORT = "streamHttpPort"
         private const val K_STREAM_HTTP_PORT_MOVED = "streamHttpPortMoved"
         private const val K_STREAM_ONVIF = "streamOnvif"
+        private const val K_POWER_SAVING = "powerSaving"
+        private const val K_POWER_SCHEDULE = "powerSaveSchedule"
+        private const val K_POWER_START = "powerSaveStartMin"
+        private const val K_POWER_END = "powerSaveEndMin"
+        private const val K_POWER_ON_BATTERY = "powerSaveOnBattery"
+        private const val K_POWER_LOW_BATTERY = "powerSaveLowBattery"
+        private const val K_POWER_BATTERY_LEVEL = "powerSaveBatteryLevelPct"
+        private const val K_POWER_SCREEN = "powerSaveScreen"
+        private const val K_POWER_BRIGHTNESS = "powerSaveBrightnessPct"
+        private const val K_POWER_SCREEN_OFF = "powerSaveScreenOffSec"
+        private const val K_POWER_STREAM = "powerSaveStream"
+        private const val K_POWER_MOTION = "powerSaveMotion"
+        private const val K_POWER_SOUND = "powerSaveSound"
+        private const val K_POWER_REPORTING = "powerSaveReporting"
 
         /** Clamps every value to its range so a bad command can't store nonsense. */
         fun KioskSettings.normalized(): KioskSettings = copy(
@@ -497,6 +575,11 @@ class SettingsStore(context: Context) {
             streamUser = streamUser.filter { !it.isWhitespace() && it !in ":\"\\" },
             streamFps = streamFps.coerceIn(KioskSettings.STREAM_FPS_MIN, KioskSettings.STREAM_FPS_MAX),
             streamBitrateKbps = streamBitrateKbps.coerceIn(KioskSettings.STREAM_BITRATE_MIN, KioskSettings.STREAM_BITRATE_MAX),
+            powerSaveStartMin = powerSaveStartMin.coerceIn(0, KioskSettings.MINUTE_OF_DAY_MAX),
+            powerSaveEndMin = powerSaveEndMin.coerceIn(0, KioskSettings.MINUTE_OF_DAY_MAX),
+            powerSaveBatteryLevel = powerSaveBatteryLevel.coerceIn(KioskSettings.POWER_SAVE_BATTERY_MIN, KioskSettings.POWER_SAVE_BATTERY_MAX),
+            powerSaveBrightness = powerSaveBrightness.coerceIn(0, 100),
+            powerSaveScreenOffSec = powerSaveScreenOffSec.coerceIn(KioskSettings.POWER_SAVE_SCREEN_OFF_MIN, KioskSettings.POWER_SAVE_SCREEN_OFF_MAX),
         ).let { s ->
             // 0 switches the pictures over HTTP off; otherwise a port of its own.
             val http = s.streamHttpPort

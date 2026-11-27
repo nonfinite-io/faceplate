@@ -6,6 +6,7 @@ import com.homekiosk.data.Sensitivity
 import com.homekiosk.data.SpeechSource
 import com.homekiosk.data.StreamLens
 import com.homekiosk.data.StreamResolution
+import com.homekiosk.power.PowerSaving
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.math.roundToInt
@@ -156,6 +157,36 @@ object SettingEntities {
         ) { s, v -> s.copy(streamHttpPort = v.roundToInt()) },
         SettingEntity.Toggle("stream_onvif", "Camera stream ONVIF", "mdi:radar", { it.streamOnvif }) { s, v -> s.copy(streamOnvif = v) },
         SettingEntity.Line("stream_path", "Camera stream path", "mdi:link-variant", { it.streamPath }) { s, v -> if (v.isEmpty()) null else s.copy(streamPath = v) },
+        // Power saving: the switch, what else starts it, and what it turns down while it is active.
+        SettingEntity.Toggle("power_saving", "Power saving", "mdi:leaf", { it.powerSaving }) { s, v -> s.copy(powerSaving = v) },
+        SettingEntity.Toggle("power_saving_schedule", "Power saving on a schedule", "mdi:calendar-clock", { it.powerSaveSchedule }) { s, v -> s.copy(powerSaveSchedule = v) },
+        // A time of day as text (23:00): MQTT has no time entity.
+        SettingEntity.Line("power_saving_start", "Power saving starts at", "mdi:clock-start", { PowerSaving.formatTime(it.powerSaveStartMin) }) { s, v ->
+            PowerSaving.parseTime(v)?.let { s.copy(powerSaveStartMin = it) }
+        },
+        SettingEntity.Line("power_saving_end", "Power saving ends at", "mdi:clock-end", { PowerSaving.formatTime(it.powerSaveEndMin) }) { s, v ->
+            PowerSaving.parseTime(v)?.let { s.copy(powerSaveEndMin = it) }
+        },
+        SettingEntity.Toggle("power_saving_on_battery", "Power saving on battery", "mdi:power-plug-off", { it.powerSaveOnBattery }) { s, v -> s.copy(powerSaveOnBattery = v) },
+        SettingEntity.Toggle("power_saving_low_battery", "Power saving on low battery", "mdi:battery-low", { it.powerSaveLowBattery }) { s, v -> s.copy(powerSaveLowBattery = v) },
+        SettingEntity.Range(
+            "power_saving_battery_level", "Power saving battery level", "mdi:battery-low",
+            KioskSettings.POWER_SAVE_BATTERY_MIN.toDouble(), KioskSettings.POWER_SAVE_BATTERY_MAX.toDouble(), 1.0, "%",
+            { it.powerSaveBatteryLevel.toDouble() },
+        ) { s, v -> s.copy(powerSaveBatteryLevel = v.roundToInt()) },
+        SettingEntity.Toggle("power_saving_screen", "Power saving dims the screen", "mdi:brightness-4", { it.powerSaveScreen }) { s, v -> s.copy(powerSaveScreen = v) },
+        SettingEntity.Range("power_saving_brightness", "Power saving brightness", "mdi:brightness-4", 0.0, 100.0, 1.0, "%", { it.powerSaveBrightness.toDouble() }) { s, v ->
+            s.copy(powerSaveBrightness = v.roundToInt())
+        },
+        SettingEntity.Range(
+            "power_saving_screen_off", "Power saving screen off timer", "mdi:timer-off-outline",
+            KioskSettings.POWER_SAVE_SCREEN_OFF_MIN.toDouble(), KioskSettings.POWER_SAVE_SCREEN_OFF_MAX.toDouble(), 1.0, "s",
+            { it.powerSaveScreenOffSec.toDouble() },
+        ) { s, v -> s.copy(powerSaveScreenOffSec = v.roundToInt()) },
+        SettingEntity.Toggle("power_saving_stream", "Power saving pauses the camera stream", "mdi:cctv-off", { it.powerSaveStream }) { s, v -> s.copy(powerSaveStream = v) },
+        SettingEntity.Toggle("power_saving_motion", "Power saving pauses movement detection", "mdi:motion-sensor-off", { it.powerSaveMotion }) { s, v -> s.copy(powerSaveMotion = v) },
+        SettingEntity.Toggle("power_saving_sound", "Power saving pauses sound detection", "mdi:microphone-off", { it.powerSaveSound }) { s, v -> s.copy(powerSaveSound = v) },
+        SettingEntity.Toggle("power_saving_reporting", "Power saving slows reporting", "mdi:timer-sand", { it.powerSaveReporting }) { s, v -> s.copy(powerSaveReporting = v) },
         // Speech
         choice<SpeechSource>("speech_source", "Speech source", "mdi:account-voice", { it.label }, { it.speechSource }) { s, v -> s.copy(speechSource = v) },
         SettingEntity.Line("tts_engine", "Home Assistant speech engine", "mdi:account-voice", { it.ttsEngine }) { s, v -> s.copy(ttsEngine = v) },

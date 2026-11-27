@@ -341,4 +341,29 @@ class DiscoveryTest {
         assertEquals(Command.Press("stop_audio"), Discovery.parseCommand("stop_audio", "PRESS"))
         assertEquals(Command.Press("foreground"), Discovery.parseCommand("foreground", "PRESS"))
     }
+
+    @Test
+    fun `power saving has its switch, its parts and what it is doing`() {
+        val cmps = Discovery.payload(t, info)["cmps"]!!.jsonObject
+        assertEquals("switch", cmps["power_saving"]!!.jsonObject["p"]!!.jsonPrimitive.content)
+        assertEquals("binary_sensor", cmps[Discovery.POWER_SAVING_ACTIVE]!!.jsonObject["p"]!!.jsonPrimitive.content)
+        assertEquals(listOf("off", "switch", "schedule", "low_battery", "on_battery"), cmps[Discovery.POWER_SAVING_REASON]!!.jsonObject["options"]!!.jsonArray.map { it.jsonPrimitive.content })
+        val off = Discovery.statePayload(snapshot())
+        assertEquals("OFF", off[Discovery.POWER_SAVING_ACTIVE]!!.jsonPrimitive.content)
+        assertEquals("off", off[Discovery.POWER_SAVING_REASON]!!.jsonPrimitive.content)
+        assertEquals("23:00", off["power_saving_start"]!!.jsonPrimitive.content)
+        assertEquals("06:00", off["power_saving_end"]!!.jsonPrimitive.content)
+        val on = Discovery.statePayload(snapshot().copy(powerSavingReason = "schedule"))
+        assertEquals("ON", on[Discovery.POWER_SAVING_ACTIVE]!!.jsonPrimitive.content)
+        assertEquals("schedule", on[Discovery.POWER_SAVING_REASON]!!.jsonPrimitive.content)
+
+        val base = KioskSettings()
+        fun send(key: String, payload: String): KioskSettings? = SettingEntities.find(key)!!.apply(base, Discovery.parseCommand(key, payload))
+        assertEquals(true, send("power_saving", "ON")!!.powerSaving)
+        assertEquals(22 * 60 + 30, send("power_saving_start", "22:30")!!.powerSaveStartMin)
+        assertEquals(7 * 60, send("power_saving_end", "07:00:00")!!.powerSaveEndMin)
+        assertNull(send("power_saving_start", "late"))
+        assertEquals(95, send("power_saving_battery_level", "200")!!.powerSaveBatteryLevel)
+        assertEquals(false, send("power_saving_stream", "OFF")!!.powerSaveStream)
+    }
 }

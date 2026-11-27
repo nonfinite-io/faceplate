@@ -192,4 +192,27 @@ class SettingsStoreTest {
         assertEquals(KioskSettings.SETTINGS_TAPS_MIN, odd.settingsTaps)
         assertEquals(KioskSettings.SETTINGS_TAPS_MAX, KioskSettings(settingsTaps = 50).normalized().settingsTaps)
     }
+
+    @Test
+    fun `power saving is off until asked for, survives a restart and stays in range`() {
+        val context = RuntimeEnvironment.getApplication()
+        val store = SettingsStore(context)
+        val fresh = store.settings.value
+        assertEquals(false, fresh.powerSaving)
+        assertEquals(false, fresh.powerSaveSchedule)
+        assertEquals(false, fresh.powerSaveOnBattery)
+        assertEquals(false, fresh.powerSaveLowBattery)
+        assertEquals(23 * 60, fresh.powerSaveStartMin)
+        assertEquals(6 * 60, fresh.powerSaveEndMin)
+        store.update { it.copy(powerSaving = true, powerSaveSchedule = true, powerSaveStartMin = 5000, powerSaveEndMin = 7 * 60, powerSaveBatteryLevel = 1, powerSaveBrightness = 150, powerSaveScreenOffSec = 0, powerSaveStream = false) }
+        val again = SettingsStore(context).settings.value
+        assertEquals(true, again.powerSaving)
+        assertEquals(true, again.powerSaveSchedule)
+        assertEquals(24 * 60 - 1, again.powerSaveStartMin)
+        assertEquals(7 * 60, again.powerSaveEndMin)
+        assertEquals(5, again.powerSaveBatteryLevel)
+        assertEquals(100, again.powerSaveBrightness)
+        assertEquals(5, again.powerSaveScreenOffSec)
+        assertEquals(false, again.powerSaveStream)
+    }
 }
