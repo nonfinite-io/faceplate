@@ -1,4 +1,4 @@
-# Fire 10 HD Kiosk (Home Kiosk)
+# Android Home Kiosk (Home Kiosk)
 
 A native Android kiosk app for the Fire HD 10 that shows one Home Assistant dashboard, full screen, all day, and does
 the handful of things a wall tablet needs: stays awake, dims and switches off on a timer, wakes when someone walks up
@@ -352,7 +352,7 @@ it to the tablets. It is needed: Home Assistant has no other place that hands ou
 #### Installing the integration
 
 **With HACS** (a public repository): ⋮ → *Custom repositories*, add
-`https://github.com/ryanpie86/fire-10-hd-kiosk` with type *Integration*, download **Home Kiosk** and restart Home
+`https://github.com/ryanpie86/Android-Home-Kiosk` with type *Integration*, download **Home Kiosk** and restart Home
 Assistant. HACS installs from the newest release tag and cannot read a private repository.
 
 **Without HACS** (a private repository), `scripts/homekiosk_fetch.py` installs it from the newest release:

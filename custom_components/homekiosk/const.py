@@ -6,7 +6,7 @@ CONF_REPOSITORY = "repository"
 CONF_TOKEN = "token"
 CONF_INTERVAL_HOURS = "interval_hours"
 
-DEFAULT_REPOSITORY = "ryanpie86/fire-10-hd-kiosk"
+DEFAULT_REPOSITORY = "ryanpie86/Android-Home-Kiosk"
 DEFAULT_INTERVAL_HOURS = 6
 
 # In Home Assistant's config folder, outside www: only the view in http.py hands these files out, to a logged-in caller.
