@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -225,7 +226,7 @@ fun SettingsScreen(
                     TextRow("Home Assistant address", settings.haUrl, KeyboardType.Uri, placeholder = KioskSettings.originOf(settings.startUrl).ifBlank { "http://homeassistant.local:8123" }) { v ->
                         update { it.copy(haUrl = v) }
                     }
-                    TextRow("Long-lived access token", settings.haToken, KeyboardType.Password, secret = true) { v -> update { it.copy(haToken = v) } }
+                    SecretRow("Long-lived access token", settings.haToken.isNotEmpty(), KeyboardType.Password) { v -> update { it.copy(haToken = v) } }
                     Hint(
                         when {
                             settings.haToken.isBlank() -> "Create one in Home Assistant under your profile > Security > Long-lived access tokens. It lets the tablet ask Home Assistant to render speech."
@@ -340,7 +341,7 @@ fun SettingsScreen(
                             TextRow("User", settings.mqttUser, KeyboardType.Ascii) { v -> update { it.copy(mqttUser = v) } }
                         }
                         Column(Modifier.weight(1f)) {
-                            TextRow("Password", settings.mqttPassword, KeyboardType.Password, secret = true) { v -> update { it.copy(mqttPassword = v) } }
+                            SecretRow("Password", settings.mqttPassword.isNotEmpty(), KeyboardType.Password) { v -> update { it.copy(mqttPassword = v) } }
                         }
                     }
                     Hint("With the Mosquitto add-on, any Home Assistant user name and password work, or a login you set in the add-on's configuration.")
@@ -380,7 +381,7 @@ fun SettingsScreen(
                     ) {
                         if (!overlayAllowed) OutlinedButton(onClick = { open(kiosk.overlayPermissionIntent()) }) { Text("Allow") }
                     }
-                    TextRow("Settings PIN", settings.settingsPin, KeyboardType.NumberPassword, secret = true, placeholder = "none") { v -> update { it.copy(settingsPin = v) } }
+                    SecretRow("Settings PIN", settings.settingsPin.isNotEmpty(), KeyboardType.NumberPassword) { v -> update { it.copy(settingsPin = v) } }
                     Hint("Asked after the five taps in the top-left corner that open this page.")
                 }
 
@@ -508,13 +509,11 @@ private fun TextRow(
     title: String,
     value: String,
     keyboard: KeyboardType,
-    secret: Boolean = false,
     placeholder: String? = null,
     onChange: (String) -> Unit,
 ) {
     // Re-seeded from the stored value after each commit, so what the store kept (trimmed, clamped) is what shows.
     var text by remember(title, value) { mutableStateOf(value) }
-    var reveal by remember { mutableStateOf(false) }
     val commit = { if (text != value) onChange(text) }
     val focusManager = LocalFocusManager.current
     DisposableEffect(title) { onDispose { commit() } }
@@ -528,7 +527,54 @@ private fun TextRow(
             .onFocusChanged { if (!it.isFocused) commit() },
         keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { commit(); focusManager.clearFocus() }),
-        visualTransformation = if (secret && !reveal) PasswordVisualTransformation() else VisualTransformation.None,
-        trailingIcon = if (secret) ({ TextButton(onClick = { reveal = !reveal }) { Text(if (reveal) "Hide" else "Show") } }) else null,
+    )
+}
+
+/**
+ * A token, password or PIN. The saved value never comes back to the screen: the field starts empty and only says
+ * whether something is saved. Typing replaces it (saved like [TextRow], on leaving the field), and "Show" uncovers
+ * only what is being typed right now. Leaving the field empty keeps the saved value; "Remove" takes it away.
+ */
+@Composable
+private fun SecretRow(title: String, saved: Boolean, keyboard: KeyboardType, onChange: (String) -> Unit) {
+    var text by remember(title) { mutableStateOf("") }
+    var reveal by remember(title) { mutableStateOf(false) }
+    var confirmRemove by remember(title, saved) { mutableStateOf(false) }
+    val save by rememberUpdatedState(onChange)
+    val commit = {
+        if (text.isNotEmpty()) save(text)
+        text = ""
+        reveal = false
+    }
+    val focusManager = LocalFocusManager.current
+    DisposableEffect(title) { onDispose { commit() } }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { text = it; confirmRemove = false },
+        label = { Text(title) },
+        supportingText = {
+            Text(
+                when {
+                    text.isNotEmpty() && saved -> "Replaces the saved one when you leave this field."
+                    saved -> "Saved and hidden. Type a new one to replace it."
+                    else -> "Not set."
+                }
+            )
+        },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
+            .onFocusChanged { if (!it.isFocused) { commit(); confirmRemove = false } },
+        keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { commit(); focusManager.clearFocus() }),
+        visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = when {
+            text.isNotEmpty() -> ({ TextButton(onClick = { reveal = !reveal }) { Text(if (reveal) "Hide" else "Show") } })
+            saved -> ({
+                TextButton(onClick = { if (confirmRemove) save("") else confirmRemove = true }) {
+                    Text(if (confirmRemove) "Tap again to remove" else "Remove")
+                }
+            })
+            else -> null
+        },
     )
 }
