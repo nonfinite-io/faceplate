@@ -334,7 +334,7 @@ The tablet updates itself from Home Assistant, so after the first install it nev
   Home Assistant in the app; the same one speech through Home Assistant uses). Without a token the tablet cannot
   update, and says so in *Update status*. The token is sent to Home Assistant's own address and nowhere else.
 - **Device owner** tablets install silently, and so do tablets on **Android 12 or later**, where an app may update
-  itself without a prompt (allow Home Kiosk under *Install unknown apps* once: Settings → Updates → Allow in the
+  itself without a prompt (allow Home Kiosk under *Install unknown apps* once: Settings → Backup & updates → Allow in the
   app). On Android 9 to 11 without device owner (Fire OS 7 and 8), Android shows its own "update this app?" prompt
   on the tablet and someone has to tap *Update*; the first time it also asks to allow Home Kiosk under *Install
   unknown apps*.
@@ -414,7 +414,7 @@ writes the APK and `latest.json` into the folder the integration serves (here ov
 integration replaces it with the newest GitHub release when that has another version.
 
 `latest.json` is `{"version": "1.2.3", "apk": "homekiosk-1.2.3.apk", "sha256": "…", "notes": "…"}`; `apk` is a file
-name beside it or a full URL. A server of your own works too: set its address under Settings → Updates → *Update
+name beside it or a full URL. A server of your own works too: set its address under Settings → Backup & updates → *Update
 file* in the app. The access token only ever goes to Home Assistant's own address.
 
 ### Example: a camera when someone is at the door, the dashboard again later
@@ -469,7 +469,7 @@ text.hallway_tablet_page` and `data.value: <url>`.
 
 ## Backup and restore
 
-Settings → **Backup** in the app keeps the tablet's settings in Home Assistant and puts them back.
+Settings → **Backup & updates** in the app keeps the tablet's settings in Home Assistant and puts them back.
 
 - **Back up now** sends the settings to the Home Kiosk integration, which keeps them in
   `config/homekiosk/backups/<device id>/` (the newest 20 of each tablet). **Back up automatically** (on by default)

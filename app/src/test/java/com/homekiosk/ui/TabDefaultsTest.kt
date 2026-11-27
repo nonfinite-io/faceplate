@@ -113,7 +113,7 @@ class TabDefaultsTest {
         // Loading the defaults of every tab but one leaves that tab's settings alone, and the reverse.
         val tabs = SettingsTab.entries.filter { TabDefaults.apply(it, changed) != changed }
         assertEquals(
-            listOf(SettingsTab.SCREEN, SettingsTab.WAKE, SettingsTab.CAMERA_STREAM, SettingsTab.POWER, SettingsTab.SPEECH, SettingsTab.KIOSK, SettingsTab.UPDATES),
+            listOf(SettingsTab.SCREEN, SettingsTab.WAKE, SettingsTab.CAMERA_STREAM, SettingsTab.POWER, SettingsTab.SPEECH, SettingsTab.KIOSK, SettingsTab.BACKUP_UPDATES),
             tabs,
         )
         tabs.forEach { tab ->
@@ -159,7 +159,7 @@ class TabDefaultsTest {
     @Test
     fun `every tab has a button, an explanation or nothing to reset`() {
         SettingsTab.entries.forEach { tab ->
-            val resets = TabDefaults.apply(tab, changed) != changed || tab == SettingsTab.BACKUP
+            val resets = TabDefaults.apply(tab, changed) != changed
             assertEquals(tab.name, resets, TabDefaults.kept(tab) != null)
             if (resets) assertNull(tab.name, TabDefaults.unavailable(tab))
         }

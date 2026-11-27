@@ -21,9 +21,13 @@ import com.homekiosk.backup.SettingsBackup
 /** How many backups the restore list shows; Home Assistant keeps 20 per tablet. */
 private const val SHOWN = 20
 
-/** The Backup tab: back the settings up to Home Assistant, and put a backup back. */
+/**
+ * The backup part of the Backup & updates tab: back the settings up to Home Assistant, and put a backup back.
+ * [afterBackup] (the updates) comes between the two, so backing up is the first thing on the tab and the list of
+ * backups to restore, which can be long, the last.
+ */
 @Composable
-internal fun BackupSection(graph: Graph) {
+internal fun BackupSection(graph: Graph, afterBackup: @Composable () -> Unit = {}) {
     val settings by graph.settings.settings.collectAsStateWithLifecycle()
     val state by graph.backups.state.collectAsStateWithLifecycle()
     val ready = settings.haBaseUrl.isNotBlank() && settings.haToken.isNotBlank()
@@ -49,6 +53,8 @@ internal fun BackupSection(graph: Graph) {
                 "caller with the access token. The access token, the passwords and the settings PIN are never part of a backup."
         )
     }
+
+    afterBackup()
 
     Section("Restore") {
         val list = state.list
