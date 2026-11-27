@@ -165,13 +165,15 @@ network (Blue Iris, Frigate, Home Assistant's own camera integrations, VLC, ffmp
   set. Allow the **Camera**, and for sound the **Microphone**, when the tablet asks.
 - **Addresses** (the tab shows them with the tablet's current address and a *Copy* button):
   - video and sound: `rtsp://<tablet>:8554/live` (H.264, AAC-LC 16 kHz mono; RTP over TCP or UDP)
-  - still picture: `http://<tablet>:8080/snapshot.jpg` (640×480)
-  - Motion JPEG: `http://<tablet>:8080/mjpeg` (640×480, about four pictures a second)
+  - still picture: `http://<tablet>:8999/snapshot.jpg` (640×480)
+  - Motion JPEG: `http://<tablet>:8999/mjpeg` (640×480, about four pictures a second)
 - **ONVIF-compatible**: the tablet answers a recorder's camera search (WS-Discovery) and the ONVIF requests a
   recorder uses to set a camera up by itself: device information, profiles, stream address, snapshot address. The
-  ONVIF address is `http://<tablet>:8080/onvif/device_service`, the login is the stream's user name and password.
+  ONVIF address is `http://<tablet>:8999/onvif/device_service`, the login is the stream's user name and password.
   It only describes the stream; nothing can be changed through it, and there is no PTZ, events or recording
   control. It is not a certified ONVIF device. *Let recorders find the camera (ONVIF)* on the tab switches it off.
+- **Ports**: Android keeps ports below 1024 from apps, so the usual 80 and 554 are not possible. Pictures and ONVIF
+  are on 8999, the port Blue Iris tries for ONVIF by itself, and RTSP is on 8554. All of them can be changed.
 - **Blue Iris**: add a camera, *Network IP*, the tablet's address, port 8554, the user name and password, *RTSP
   H.264/H.265/MJPG/MPEG4*, video path `/live`. Give the tablet a fixed address in the router.
 - **Login**: every request needs it, as Digest (the password never crosses the network) or Basic. Ten wrong logins
