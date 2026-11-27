@@ -404,6 +404,22 @@ actions:
 A dashboard tile can do the same with `tap_action: perform-action: text.set_value`, `target.entity_id:
 text.hallway_tablet_page` and `data.value: <url>`.
 
+## Backup and restore
+
+Settings → **Backup** in the app keeps the tablet's settings in Home Assistant and puts them back.
+
+- **Back up now** sends the settings to the Home Kiosk integration, which keeps them in
+  `config/homekiosk/backups/<device id>/` (the newest 20 of each tablet). **Back up automatically** (on by default)
+  does the same once a day, and only when a setting changed.
+- **Restore** lists what Home Assistant keeps, newest first; tap *Restore* twice on one and the settings apply at
+  once. A new or reset tablet only needs the Home Assistant address and an access token typed in, then it can
+  restore the old tablet's backup, and with it that tablet's name and entities in Home Assistant.
+- **No secrets in a backup.** The access token, the MQTT password, the settings PIN and any other password stay on
+  the tablet and are never sent; a restore leaves the ones the tablet has untouched.
+- **Nothing is public.** Like the update files, the backups lie outside `www`, and the integration only answers a
+  caller with the access token (`/api/homekiosk/backups`). They are part of Home Assistant's own backups.
+- Needs the Home Kiosk integration 0.4.0 or newer in Home Assistant; with an older one the app says so.
+
 ## How it works
 
 - `ui/MainActivity` is one full-screen activity with a `WebView` (`web/KioskWebView`) and Compose overlays

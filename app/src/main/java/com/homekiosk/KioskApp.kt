@@ -1,6 +1,7 @@
 package com.homekiosk
 
 import android.app.Application
+import com.homekiosk.backup.Backups
 import com.homekiosk.data.SettingsStore
 import com.homekiosk.device.Device
 import com.homekiosk.ha.MqttStatus
@@ -16,6 +17,8 @@ class Graph(app: Application) {
     val settings = SettingsStore(app)
     val kiosk = Kiosk(app)
     val device = Device(app, scope, settings, kiosk)
+    /** Settings backups in Home Assistant. */
+    val backups = Backups(app, scope, settings, device.ha).also { it.start() }
     /** Written by the MQTT bridge in the service, read by the settings page. */
     val mqttStatus = MutableStateFlow<MqttStatus>(MqttStatus.Off)
 }

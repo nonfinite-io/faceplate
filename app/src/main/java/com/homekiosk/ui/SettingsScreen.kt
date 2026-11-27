@@ -92,6 +92,7 @@ internal enum class SettingsTab(val label: String) {
     SPEECH("Speech"),
     KIOSK("Kiosk"),
     UPDATES("Updates"),
+    BACKUP("Backup"),
     ABOUT("About"),
 }
 
@@ -667,6 +668,8 @@ fun SettingsScreen(
                                     }
                                 }
 
+                                SettingsTab.BACKUP -> BackupSection(graph)
+
                                 SettingsTab.ABOUT -> {
                                     Section("About") {
                                         Hint("Home Kiosk ${BuildConfig.VERSION_NAME} · Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}) · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
@@ -775,19 +778,19 @@ private fun TabStrip(selected: SettingsTab, onSelect: (SettingsTab) -> Unit) {
 }
 
 @Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
+internal fun Section(title: String, content: @Composable () -> Unit) {
     Spacer(Modifier.height(12.dp))
     Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) { content() }
 }
 
 @Composable
-private fun Hint(text: String) {
+internal fun Hint(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
-private fun SwitchRow(title: String, description: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, description: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
@@ -799,7 +802,7 @@ private fun SwitchRow(title: String, description: String?, checked: Boolean, onC
 }
 
 @Composable
-private fun StatusRow(title: String, description: String, action: @Composable () -> Unit) {
+internal fun StatusRow(title: String, description: String, action: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)

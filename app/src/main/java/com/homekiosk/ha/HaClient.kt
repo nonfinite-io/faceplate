@@ -1,5 +1,7 @@
 package com.homekiosk.ha
 
+import com.homekiosk.backup.BackupInfo
+import com.homekiosk.backup.SettingsBackup
 import com.homekiosk.data.KioskSettings
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +54,30 @@ class HaClient(private val settings: StateFlow<KioskSettings>) {
         val engine = s.ttsEngine.ifBlank { throw IllegalStateException("No Home Assistant TTS engine chosen") }
         val body = HaJson.ttsRequest(engine, text, s.ttsLanguage, s.ttsVoice).toRequestBody(JSON)
         http.newCall(request("/api/tts_get_url").post(body).build()).execute().use { base() + HaJson.ttsPath(it.bodyOrThrow()) }
+    }
+
+    /** Stores [backup] (a settings backup file) in Home Assistant under this tablet's [deviceId]; returns its file name there. */
+    suspend fun saveBackup(deviceId: String, backup: String): String = withContext(Dispatchers.IO) {
+        http.newCall(request(SettingsBackup.savePath(deviceId)).post(backup.toRequestBody(JSON)).build()).execute().use {
+            SettingsBackup.savedName(it.backupBodyOrThrow())
+        }
+    }
+
+    /** The settings backups Home Assistant keeps, of every tablet, newest first. */
+    suspend fun backups(): List<BackupInfo> = withContext(Dispatchers.IO) {
+        http.newCall(request(SettingsBackup.LIST_PATH).get().build()).execute().use { SettingsBackup.parseList(it.backupBodyOrThrow()) }
+    }
+
+    /** One backup file's text. */
+    suspend fun backup(info: BackupInfo): String = withContext(Dispatchers.IO) {
+        http.newCall(request(SettingsBackup.filePath(info)).get().build()).execute().use { it.backupBodyOrThrow() }
+    }
+
+    /** The backups live in the Home Kiosk integration; without it (or with one older than 0.4.0) the address doesn't exist. */
+    private fun Response.backupBodyOrThrow(): String {
+        if (code == 404) throw IOException("Home Assistant has no place for backups yet: its Home Kiosk integration is missing or older than 0.4.0")
+        if (code == 401 || code == 403) throw IOException("Home Assistant didn't accept the access token (Settings, Home Assistant)")
+        return bodyOrThrow()
     }
 
     /** The TTS engines Home Assistant has, with their friendly names. */

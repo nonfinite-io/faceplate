@@ -214,3 +214,91 @@ async def test_old_public_files_stay_while_a_tablet_needs_them(hass, www, github
         _tablet(hass, f"tablet{number}", version)
     await _setup(hass)
     assert sorted(os.listdir(public)) == ["homekiosk-0.3.1.apk", "latest.json"]
+
+
+BACKUP = {
+    "app": "homekiosk",
+    "format": 1,
+    "device_id": "kitchen",
+    "device_name": "Kitchen tablet",
+    "app_version": "0.4.0",
+    "settings": {"strings": {"startUrl": "http://ha:8123/kitchen"}, "ints": {"mqttPort": 1883}, "booleans": {}, "floats": {}},
+}
+
+
+async def test_backups_need_a_login_and_stay_out_of_www(hass, www, github, hass_client, hass_client_no_auth, tmp_path):
+    await _setup(hass)
+
+    anyone = await hass_client_no_auth()
+    assert (await anyone.get("/api/homekiosk/backups")).status == 401
+    assert (await anyone.post("/api/homekiosk/backups/kitchen", json=BACKUP)).status == 401
+    assert (await anyone.get("/api/homekiosk/backups/kitchen/20260101-000000.json")).status == 401
+    assert not (www / "backups").exists()
+
+    client = await hass_client()
+    assert await (await client.get("/api/homekiosk/backups")).json() == {"backups": []}
+
+    response = await client.post("/api/homekiosk/backups/kitchen", json=BACKUP)
+    assert response.status == 200
+    name = (await response.json())["name"]
+    assert json.loads((www / "backups" / "kitchen" / name).read_text()) == BACKUP
+    assert not (tmp_path / "www").exists()
+
+    listed = (await (await client.get("/api/homekiosk/backups")).json())["backups"]
+    assert len(listed) == 1
+    assert (listed[0]["device"], listed[0]["name"], listed[0]["device_name"], listed[0]["app_version"]) == ("kitchen", name, "Kitchen tablet", "0.4.0")
+    assert listed[0]["created"].endswith("+00:00")
+    assert listed[0]["automatic"] is False
+
+    response = await client.get(f"/api/homekiosk/backups/kitchen/{name}")
+    assert response.status == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert await response.json(content_type=None) == BACKUP
+
+
+async def test_backups_refuse_what_is_not_a_backup(hass, www, github, hass_client, tmp_path):
+    await _setup(hass)
+    (tmp_path / "secrets.yaml").write_text("x: y")
+    client = await hass_client()
+
+    assert (await client.post("/api/homekiosk/backups/kitchen", data=b"not json")).status == 400
+    assert (await client.post("/api/homekiosk/backups/kitchen", json={"app": "other", "settings": {}})).status == 400
+    assert (await client.post("/api/homekiosk/backups/kitchen", json=[1, 2])).status == 400
+    assert (await client.post("/api/homekiosk/backups/Kitchen%20Tablet", json=BACKUP)).status == 404
+    assert (await client.post("/api/homekiosk/backups/kitchen", data=json.dumps({**BACKUP, "pad": "x" * 300_000}))).status == 413
+    assert not (www / "backups").exists()
+
+    assert (await client.get("/api/homekiosk/backups/kitchen/20260101-000000.json")).status == 404
+    assert (await client.get("/api/homekiosk/backups/kitchen/..%2F..%2F..%2Fsecrets.yaml")).status in (400, 404)
+    assert (await client.get("/api/homekiosk/backups/..%2F../secrets.yaml")).status in (400, 404)
+    assert (await client.get("/api/homekiosk/backups/kitchen/latest.json")).status == 404
+
+
+async def test_only_the_newest_backups_are_kept(hass, www, github, hass_client):
+    await _setup(hass)
+    folder = www / "backups" / "kitchen"
+    folder.mkdir(parents=True)
+    for day in range(1, 26):
+        (folder / f"202601{day:02d}-120000.json").write_text(json.dumps(BACKUP))
+    (folder / "notes.txt").write_text("left alone")
+    (www / "backups" / "hall").mkdir()
+    (www / "backups" / "hall" / "20260301-120000.json").write_text(json.dumps({**BACKUP, "device_name": "Hall", "automatic": True}))
+    (www / "backups" / "hall" / "20260302-120000.json").write_text("broken")
+
+    client = await hass_client()
+    first = (await (await client.post("/api/homekiosk/backups/kitchen", json=BACKUP)).json())["name"]
+    second = (await (await client.post("/api/homekiosk/backups/kitchen", json=BACKUP)).json())["name"]
+    assert first != second
+
+    kept = sorted(f for f in os.listdir(folder) if f.endswith(".json"))
+    assert len(kept) == 20
+    assert kept[0] == "20260108-120000.json"
+    assert {first, second} <= set(kept)
+    assert (folder / "notes.txt").exists()
+
+    listed = (await (await client.get("/api/homekiosk/backups")).json())["backups"]
+    assert len(listed) == 21  # the broken file is skipped
+    assert listed[0]["name"] == max(first, second, key=lambda n: (n[:15], n))
+    assert [b for b in listed if b["device"] == "hall"] == [
+        {"device": "hall", "name": "20260301-120000.json", "created": "2026-03-01T12:00:00+00:00", "device_name": "Hall", "app_version": "0.4.0", "automatic": True}
+    ]

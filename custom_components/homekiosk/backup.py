@@ -1,0 +1,149 @@
+"""Keeps the tablets' settings backups in <config>/homekiosk/backups/<device>/, for a caller with an access token only.
+
+A tablet sends its settings as JSON (without its token, passwords or PIN: it leaves those out), lists what is kept
+and reads one back to restore it. Nothing here is in www; like the update files, every request needs a login.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import json
+import os
+import re
+from typing import Any
+
+from aiohttp import web
+
+from homeassistant.components.http import HomeAssistantView
+
+from .const import API_PATH, BACKUP_FOLDER, BACKUPS_KEPT, DOMAIN, MAX_BACKUP_BYTES
+
+DEVICE = re.compile(r"[a-z0-9_-]{1,64}")
+NAME = re.compile(r"\d{8}-\d{6}(-\d+)?\.json")
+APP = "homekiosk"
+
+
+def _parse(body: bytes) -> dict[str, Any]:
+    """The backup as a dict; ValueError when it isn't one of ours."""
+    data = json.loads(body.decode("utf-8"))
+    if not isinstance(data, dict) or data.get("app") != APP or not isinstance(data.get("settings"), dict):
+        raise ValueError("not a Home Kiosk settings backup")
+    return data
+
+
+def _save(folder: str, device: str, body: bytes, now: datetime) -> str:
+    """Writes the backup under a name made of the time (UTC), then drops all but the newest BACKUPS_KEPT."""
+    target = os.path.join(folder, device)
+    os.makedirs(target, exist_ok=True)
+    stamp = now.strftime("%Y%m%d-%H%M%S")
+    name, n = f"{stamp}.json", 1
+    while os.path.exists(os.path.join(target, name)):  # two in one second
+        n += 1
+        name = f"{stamp}-{n}.json"
+    temp = os.path.join(target, name + ".part")
+    with open(temp, "wb") as file:
+        file.write(body)
+    os.replace(temp, os.path.join(target, name))
+    for old in sorted(f for f in os.listdir(target) if NAME.fullmatch(f))[:-BACKUPS_KEPT]:
+        os.remove(os.path.join(target, old))
+    return name
+
+
+def _text(value: Any) -> str:
+    return value[:100] if isinstance(value, str) else ""
+
+
+def _list(folder: str) -> list[dict[str, Any]]:
+    """Every kept backup of every tablet, newest first."""
+    found: list[dict[str, Any]] = []
+    if not os.path.isdir(folder):
+        return found
+    for device in os.listdir(folder):
+        target = os.path.join(folder, device)
+        if not DEVICE.fullmatch(device) or not os.path.isdir(target):
+            continue
+        for name in os.listdir(target):
+            if not NAME.fullmatch(name):
+                continue
+            path = os.path.join(target, name)
+            try:
+                with open(path, "rb") as file:
+                    data = _parse(file.read(MAX_BACKUP_BYTES + 1))
+            except (OSError, ValueError):
+                continue
+            created = datetime.strptime(name[:15], "%Y%m%d-%H%M%S").replace(tzinfo=timezone.utc)
+            found.append(
+                {
+                    "device": device,
+                    "name": name,
+                    "created": created.isoformat(),
+                    "device_name": _text(data.get("device_name")),
+                    "app_version": _text(data.get("app_version")),
+                    "automatic": data.get("automatic") is True,
+                }
+            )
+    found.sort(key=lambda b: (b["created"], b["name"]), reverse=True)
+    return found
+
+
+class BackupListView(HomeAssistantView):
+    """GET /api/homekiosk/backups: what is kept, of every tablet (a replacement tablet restores its predecessor's)."""
+
+    url = API_PATH + "/backups"
+    name = f"api:{DOMAIN}:backups"
+    requires_auth = True
+
+    def __init__(self, folder: str) -> None:
+        self._folder = os.path.join(folder, BACKUP_FOLDER)
+
+    async def get(self, request: web.Request) -> web.Response:
+        hass = request.app["hass"]
+        return self.json({"backups": await hass.async_add_executor_job(_list, self._folder)})
+
+
+class BackupSaveView(HomeAssistantView):
+    """POST /api/homekiosk/backups/<device>: keep this tablet's settings."""
+
+    url = API_PATH + "/backups/{device}"
+    name = f"api:{DOMAIN}:backup_save"
+    requires_auth = True
+
+    def __init__(self, folder: str) -> None:
+        self._folder = os.path.join(folder, BACKUP_FOLDER)
+
+    async def post(self, request: web.Request, device: str) -> web.Response:
+        if not DEVICE.fullmatch(device):
+            raise web.HTTPNotFound
+        if (request.content_length or 0) > MAX_BACKUP_BYTES:
+            raise web.HTTPRequestEntityTooLarge(max_size=MAX_BACKUP_BYTES, actual_size=request.content_length or 0)
+        body = await request.content.read(MAX_BACKUP_BYTES + 1)
+        if len(body) > MAX_BACKUP_BYTES:
+            raise web.HTTPRequestEntityTooLarge(max_size=MAX_BACKUP_BYTES, actual_size=len(body))
+        try:
+            _parse(body)
+        except (ValueError, UnicodeDecodeError):
+            return self.json_message("Not a Home Kiosk settings backup", 400)
+        hass = request.app["hass"]
+        name = await hass.async_add_executor_job(_save, self._folder, device, body, datetime.now(timezone.utc))
+        return self.json({"name": name})
+
+
+class BackupFileView(HomeAssistantView):
+    """GET /api/homekiosk/backups/<device>/<name>: one backup, to restore it."""
+
+    url = API_PATH + "/backups/{device}/{name}"
+    name = f"api:{DOMAIN}:backup_file"
+    requires_auth = True
+
+    def __init__(self, folder: str) -> None:
+        self._folder = os.path.join(folder, BACKUP_FOLDER)
+
+    async def get(self, request: web.Request, device: str, name: str) -> web.StreamResponse:
+        """Only names this integration gives out, so neither part can lead anywhere else."""
+        if not DEVICE.fullmatch(device) or not NAME.fullmatch(name):
+            raise web.HTTPNotFound
+        path = os.path.join(self._folder, device, name)
+        hass = request.app["hass"]
+        if not await hass.async_add_executor_job(os.path.isfile, path):
+            raise web.HTTPNotFound
+        return web.FileResponse(path, headers={"Cache-Control": "no-store"})
