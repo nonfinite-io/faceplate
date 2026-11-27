@@ -26,7 +26,8 @@ class KioskAdminReceiver : DeviceAdminReceiver()
  * Kiosk mode = the app is the tablet's home screen, so Android starts it at boot and Home always returns to it.
  *
  * Three levels:
- * - **Plain app**: nothing special; Fire OS keeps its own launcher.
+ * - **Plain app**: nothing special; Fire OS keeps its own launcher, and [HomeGuardService] (switched on once in the
+ *   tablet's accessibility settings) brings the app back whenever that launcher shows.
  * - **Device admin** (one tap in Settings): the screen-off timer and Home Assistant's Screen switch can turn the
  *   display off (`lockNow`).
  * - **Device owner** (set via adb on a tablet with no accounts): the app becomes the home screen automatically, runs
@@ -59,6 +60,12 @@ class Kiosk(private val context: Context) {
     /** Whether the app is registered as a home screen (the kiosk mode switch). */
     val isHomeEnabled: Boolean
         get() = pm.getComponentEnabledSetting(homeAlias) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+
+    /** Whether the "return to the kiosk" accessibility service is switched on (see [HomeGuardService]). */
+    val isHomeGuardEnabled: Boolean get() = HomeGuard.isEnabled(context)
+
+    /** Fire OS: no other app can be the home screen there, see [HomeGuard]. */
+    val isFireOs: Boolean get() = Build.MANUFACTURER.equals("Amazon", ignoreCase = true)
 
     /** Applies the kiosk policies for [enabled]. */
     fun apply(enabled: Boolean) {
@@ -132,6 +139,9 @@ class Kiosk(private val context: Context) {
     }
 
     fun homeSettingsIntent(): Intent = Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    /** The tablet's accessibility settings, where "return to the kiosk" is switched on (Fire OS: under Services). */
+    fun accessibilitySettingsIntent(): Intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     fun appDetailsIntent(): Intent =
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())
