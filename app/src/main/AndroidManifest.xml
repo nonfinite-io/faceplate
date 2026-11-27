@@ -7,6 +7,9 @@
     <!-- Front camera: wakes the screen when someone walks up (frames never leave the tablet) and the camshot the
          Home Assistant camera entity shows. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Microphone, only when "Wake on sound" is switched on: the loudness of the room wakes the screen. Nothing is
+         recorded, recognized or sent; see ambient/SoundWatcher. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Turning the screen back on from Home Assistant (the Screen switch); from Android 14 the wake lock only turns the
          display on with TURN_SCREEN_ON as well (a normal permission). -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -32,6 +35,7 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.front" android:required="false" />
     <uses-feature android:name="android.hardware.sensor.light" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <!-- networkSecurityConfig: Home Assistant and the cameras are reached over plain HTTP on the home LAN. -->

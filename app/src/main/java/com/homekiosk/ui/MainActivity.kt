@@ -51,6 +51,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var web: KioskWebView
     private val cameraPermission = MutableStateFlow(false)
     private val cornerTaps = CornerTapDetector()
+    /** The microphone was asked for since wake on sound was last switched on: one question per switching on. */
+    private var microphoneAsked = false
     private var swallowingGesture = false
 
     /** In kiosk mode Back does nothing (Home already comes back here); otherwise it goes back in the page. */
@@ -62,6 +64,7 @@ class MainActivity : ComponentActivity() {
 
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         cameraPermission.value = Permissions.granted(this, Manifest.permission.CAMERA)
+        device.refreshPermissions()
     }
 
     private val host = object : KioskHost {
@@ -85,8 +88,13 @@ class MainActivity : ComponentActivity() {
         device.attach(host)
 
         cameraPermission.value = Permissions.granted(this, Manifest.permission.CAMERA)
-        val wanted = Permissions.wanted(Build.VERSION.SDK_INT).filterNot { Permissions.granted(this, it) }
-        if (wanted.isNotEmpty()) permissionLauncher.launch(wanted.toTypedArray())
+        device.refreshPermissions()
+        val soundWake = graph.settings.settings.value.soundDetection
+        val wanted = Permissions.wanted(Build.VERSION.SDK_INT, soundWake).filterNot { Permissions.granted(this, it) }
+        if (wanted.isNotEmpty()) {
+            microphoneAsked = soundWake
+            permissionLauncher.launch(wanted.toTypedArray())
+        }
         onBackPressedDispatcher.addCallback(this, backHandler)
 
         // Kiosk mode: home screen + lock task follow the setting.
@@ -115,6 +123,19 @@ class MainActivity : ComponentActivity() {
                     }
             }
         }
+        // Microphone: asked for when wake on sound is switched on (here or from Home Assistant), not before.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                graph.settings.settings.map { it.soundDetection }.distinctUntilChanged().collect { on ->
+                    if (!on) {
+                        microphoneAsked = false
+                    } else if (!microphoneAsked && !Permissions.granted(this@MainActivity, Manifest.permission.RECORD_AUDIO)) {
+                        microphoneAsked = true
+                        permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+                    }
+                }
+            }
+        }
         // Brightness and the keep-on flag follow the screen phase.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -130,12 +151,15 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val camera by cameraPermission.collectAsStateWithLifecycle()
+            val microphone by device.microphonePermission.collectAsStateWithLifecycle()
             HomeKioskTheme {
                 KioskRoot(
                     graph = graph,
                     web = web,
                     cameraPermission = camera,
                     onRequestCamera = { permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA)) },
+                    microphonePermission = microphone,
+                    onRequestMicrophone = { permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) },
                     onExit = { device.openSettings.value = false; finishAndRemoveTask() },
                 )
             }
@@ -145,6 +169,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         device.screen.kioskVisible = true
+        device.refreshPermissions()
         device.ambient.start()
     }
 
