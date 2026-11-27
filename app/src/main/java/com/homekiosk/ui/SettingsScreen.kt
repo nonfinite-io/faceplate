@@ -164,7 +164,8 @@ fun SettingsScreen(
                         "Wake on movement",
                         when {
                             !cameraPermission -> "Needs the camera permission."
-                            ambient.cameraActive -> "Front camera is watching (level ${(ambient.presenceLevel * 100).roundToInt()} %). Frames never leave the tablet; Home Assistant gets one small picture every 15 s."
+                            ambient.cameraActive && settings.cameraSnapshots -> "Front camera is watching (level ${(ambient.presenceLevel * 100).roundToInt()} %). Home Assistant gets one small picture every 15 s (Sensors section)."
+                            ambient.cameraActive -> "Front camera is watching (level ${(ambient.presenceLevel * 100).roundToInt()} %). Frames never leave the tablet."
                             else -> "Front camera, a few frames a second; frames never leave the tablet."
                         },
                         settings.motionDetection,
@@ -181,7 +182,7 @@ fun SettingsScreen(
                         },
                         settings.soundDetection,
                     ) { v -> update { it.copy(soundDetection = v) } }
-                    if (settings.soundDetection && !microphonePermission) {
+                    if (settings.microphoneWanted && !microphonePermission) {
                         OutlinedButton(onClick = onRequestMicrophone) { Text("Allow microphone") }
                         Hint("If nothing happens, allow it in the tablet's Settings > Apps > Home Kiosk > Permissions.")
                     }
@@ -199,6 +200,25 @@ fun SettingsScreen(
                         ambient.lux?.let { "Room light now: ${it.roundToInt()} lux" } ?: "No light reading yet.",
                         settings.wakeOnLightChange,
                     ) { v -> update { it.copy(wakeOnLightChange = v) } }
+                }
+
+                Section("Sensors for Home Assistant") {
+                    Hint("Home Assistant also gets the battery, Wi-Fi, memory, screen and tilt readings; they need no camera or microphone. Every setting on this page except the PIN, the token and the MQTT link can be changed from Home Assistant too.")
+                    SwitchRow(
+                        "Motion sensing",
+                        "Keeps the front camera watching for the Motion and Movement sensors while wake on movement is off. Movement is worked out on the tablet.",
+                        settings.motionSensor,
+                    ) { v -> update { it.copy(motionSensor = v) } }
+                    SwitchRow(
+                        "Sound sensing",
+                        "Keeps the microphone measuring for the Sound and Sound level sensors while wake on sound is off. Only loudness numbers are sent; nothing is recorded.",
+                        settings.soundSensor,
+                    ) { v -> update { it.copy(soundSensor = v) } }
+                    SwitchRow(
+                        "Camera pictures",
+                        "Sends a small front-camera picture to Home Assistant's Camera entity every 15 s while the camera is watching. Off: no picture leaves the tablet and the entity is removed.",
+                        settings.cameraSnapshots,
+                    ) { v -> update { it.copy(cameraSnapshots = v) } }
                 }
 
                 Section("Home Assistant") {

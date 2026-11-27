@@ -89,7 +89,7 @@ class MainActivity : ComponentActivity() {
 
         cameraPermission.value = Permissions.granted(this, Manifest.permission.CAMERA)
         device.refreshPermissions()
-        val soundWake = graph.settings.settings.value.soundDetection
+        val soundWake = graph.settings.settings.value.microphoneWanted
         val wanted = Permissions.wanted(Build.VERSION.SDK_INT, soundWake).filterNot { Permissions.granted(this, it) }
         if (wanted.isNotEmpty()) {
             microphoneAsked = soundWake
@@ -114,19 +114,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        // Front camera: only while wake-on-movement is on (and permitted).
+        // Front camera: only while wake on movement or motion sensing is on (and permitted).
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                combine(graph.settings.settings.map { it.motionDetection }, cameraPermission) { on, allowed -> on && allowed }
+                combine(graph.settings.settings.map { it.cameraWanted }, cameraPermission) { on, allowed -> on && allowed }
                     .distinctUntilChanged().collect { on ->
                         if (on) device.ambient.camera.bind(this@MainActivity) else device.ambient.camera.unbind()
                     }
             }
         }
-        // Microphone: asked for when wake on sound is switched on (here or from Home Assistant), not before.
+        // Microphone: asked for when wake on sound or sound sensing is switched on (here or from Home Assistant), not before.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                graph.settings.settings.map { it.soundDetection }.distinctUntilChanged().collect { on ->
+                graph.settings.settings.map { it.microphoneWanted }.distinctUntilChanged().collect { on ->
                     if (!on) {
                         microphoneAsked = false
                     } else if (!microphoneAsked && !Permissions.granted(this@MainActivity, Manifest.permission.RECORD_AUDIO)) {

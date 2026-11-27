@@ -4,6 +4,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- The Wi-Fi signal and link speed sensors in Home Assistant (a normal permission; the network's name isn't read). -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- Front camera: wakes the screen when someone walks up (frames never leave the tablet) and the camshot the
          Home Assistant camera entity shows. -->
     <uses-permission android:name="android.permission.CAMERA" />
@@ -36,6 +38,8 @@
     <uses-feature android:name="android.hardware.camera.front" android:required="false" />
     <uses-feature android:name="android.hardware.sensor.light" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <!-- networkSecurityConfig: Home Assistant and the cameras are reached over plain HTTP on the home LAN. -->
