@@ -94,6 +94,10 @@ class MqttBridge(
         jobs += scope.launch(Dispatchers.Default) {
             settings.map { it.effectiveDeviceName to it.haBaseUrl }.distinctUntilChanged().drop(1).collect { publishDiscovery() }
         }
+        // The update entity: versions, and the progress of an install.
+        jobs += scope.launch(Dispatchers.Default) {
+            device.updater.state.collect { publishUpdate() }
+        }
         jobs += scope.launch(Dispatchers.Default) {
             device.motion.collect { t ->
                 if (t - lastMotionMs >= MOTION_THROTTLE_MS) {
@@ -159,6 +163,7 @@ class MqttBridge(
                 publish(t.availability, Discovery.PAYLOAD_ONLINE.toByteArray(), qos = 1, retained = true)
                 publishDiscovery()
                 publishState(force = true)
+                publishUpdate()
             }
 
             override fun connectionLost(cause: Throwable?) {
@@ -177,6 +182,7 @@ class MqttBridge(
                             publish(t.availability, Discovery.PAYLOAD_ONLINE.toByteArray(), qos = 1, retained = true)
                             publishDiscovery()
                             publishState(force = true)
+                            publishUpdate()
                         }
                     }
                     return
@@ -246,6 +252,7 @@ class MqttBridge(
         publish(old.discovery, ByteArray(0), qos = 1, retained = true)
         publish(old.availability, ByteArray(0), qos = 1, retained = true)
         publish(old.state, ByteArray(0), qos = 1, retained = true)
+        publish(old.update, ByteArray(0), qos = 1, retained = true)
     }
 
     private fun publish(topic: String, payload: ByteArray, qos: Int, retained: Boolean) {
@@ -283,6 +290,13 @@ class MqttBridge(
         publish(t.state, json.toByteArray(), qos = 1, retained = true)
     }
 
+    private fun publishUpdate() {
+        val t = topics ?: return
+        val u = device.updater.state.value
+        val json = Discovery.updatePayload(u.installed, u.latest?.version, u.latest?.notes.orEmpty(), u.busy, u.percent).toString()
+        publish(t.update, json.toByteArray(), qos = 1, retained = true)
+    }
+
     private fun handle(command: Command) {
         Log.i(TAG, "command: " + if (command is Command.Text) "Text(${command.key}, ${command.text.length} chars)" else command.toString())
         when (command) {
@@ -316,6 +330,12 @@ class MqttBridge(
                 Discovery.REBOOT -> if (!device.reboot()) Log.w(TAG, "reboot needs device owner")
                 Discovery.SCREENSHOT -> device.screenshotJpeg()?.let { topics?.let { t -> publish(t.screenshot, it, qos = 0, retained = true) } }
                 Discovery.CLEAR_CACHE -> { device.clearSiteData(); device.loadStartUrl() }
+                Discovery.CHECK_UPDATE -> device.updater.checkNow()
+                Discovery.UPDATE -> {
+                    // Without device owner Android asks on the tablet; make sure the question can be seen.
+                    device.screen.wake("update")
+                    device.updater.installNow()
+                }
             }
             is Command.Unknown -> Log.w(TAG, "ignored: ${command.key} = ${command.payload.take(80)}")
         }

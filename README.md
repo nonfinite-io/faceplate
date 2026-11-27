@@ -30,8 +30,9 @@ the broker.
 | **Screen** | Brightness, optional auto brightness from the light sensor (or the front camera on tablets without one), a screensaver (black, optional clock, own brightness) after an idle time, screen off after an idle time. "Off" is either the display really off (device admin; the power button or Home Assistant wakes it) or a dark screen that keeps the camera watching so walking up wakes it. |
 | **Wake** | Touch; movement in front of the tablet (front camera, 4 fps, a 32×24 brightness grid, frames never stored or sent); the room lights changing; or Home Assistant. |
 | **Speech** | `notify.send_message` to the tablet's *Speak* entity, and it speaks the line. By default a Home Assistant TTS engine (Google Translate, Google Cloud, Home Assistant Cloud, Piper…) renders the audio and the tablet fetches and plays it over the LAN: Google's voice, tablet offline. Alternatively the tablet's own engine speaks: Google Text-to-speech when installed (voice, speed and pitch in the app), else the system engine; it is also the fallback when Home Assistant can't render a line. |
-| **Home Assistant device** | Over MQTT discovery (you already run Mosquitto): *Screen*, *Screensaver*, *Wake on movement*, *Maintenance mode* (touch off), *Kiosk mode* switches; *Brightness*, *Screensaver brightness*, *Screensaver timer*, *Screen off timer*, *Volume* numbers; *Page* (text: shows the current page, set it to navigate); *Speak*, *Message* (a card on the screen), *Play sound* (a URL) notify entities; *Reload page*, *Start page*, *Restart app*, *Take screenshot*, *Clear site data*, *Reboot tablet* (device owner) buttons; *Battery*, *Battery temperature*, *Room light*, *IP address*, *Last wake* sensors; *Plugged in* and *Motion* binary sensors; a *Camera* (front camera, one frame every 15 s while wake on movement is on) and a *Screenshot* image. Online/offline follows the tablet. |
+| **Home Assistant device** | Over MQTT discovery (you already run Mosquitto): *Screen*, *Screensaver*, *Wake on movement*, *Maintenance mode* (touch off), *Kiosk mode* switches; *Brightness*, *Screensaver brightness*, *Screensaver timer*, *Screen off timer*, *Volume* numbers; *Page* (text: shows the current page, set it to navigate); *Speak*, *Message* (a card on the screen), *Play sound* (a URL) notify entities; *Reload page*, *Start page*, *Restart app*, *Take screenshot*, *Clear site data*, *Check for update*, *Reboot tablet* (device owner) buttons; an *App* update entity (installed and newest version, *Install*); *Battery*, *Battery temperature*, *Room light*, *IP address*, *Last wake* sensors; *Plugged in* and *Motion* binary sensors; a *Camera* (front camera, one frame every 15 s while wake on movement is on) and a *Screenshot* image. Online/offline follows the tablet. |
 | **Kiosk** | Optional: register as the home screen (starts at boot, Home returns to it, Back is off). With device owner (one adb command on a tablet without accounts) the full lock: no status bar, home or recents, no lock screen, screen stays on while charging. |
+| **Updates** | New versions install from Home Assistant, no cable: the APK sits in Home Assistant's `www` folder, the tablet shows up there as an update entity, *Install* does the rest (see [Updates](#updates)). |
 | **Settings** | One page, opened with five quick taps in the top-left corner (optionally behind a PIN). Everything above and nothing else. |
 
 ## Install
@@ -40,6 +41,9 @@ the broker.
    ```bash
    adb install homekiosk-X.Y.Z.apk
    ```
+   This is the only time adb is needed: later versions come through Home Assistant ([Updates](#updates)). Install
+   a **release** APK, not the debug build from CI; only releases share a signing key, and Android only updates an
+   app with an APK signed by the same key.
    On the Fire tablet: Settings → Device Options → Developer Options → ADB debugging on (tap the serial number
    seven times to see Developer Options).
 2. Open **Home Kiosk**, allow the **Camera**. Enter:
@@ -118,6 +122,74 @@ The discovery payload and the entities it creates were checked against a live Ho
 add-on): all 28 entities appear with their states, and `notify.send_message`, `text.set_value`, `number.set_value`,
 the switches and the buttons publish to the tablet's command topics.
 
+## Updates
+
+The tablet updates itself from Home Assistant, so after the first install it never needs adb or a cable again.
+
+```
+ GitHub release ──(homekiosk_fetch.py)──► Home Assistant  config/www/homekiosk/
+ homekiosk-1.2.3.apk                        homekiosk-1.2.3.apk + latest.json
+                                                   │  http://<ha>:8123/local/homekiosk/latest.json
+                                                   ▼
+                                            tablet: update.<tablet>_app  ──Install──► downloads, checks, installs
+```
+
+- **The tablet** reads `latest.json` from Home Assistant's `/local/homekiosk/` every hour (and when *Check for
+  update* is pressed), and reports the installed and newest version as the **App** update entity. It appears under
+  Settings → Updates in Home Assistant like any other update. *Install* (or the `update.install` action, from an
+  automation if you want updates to apply by themselves at night) makes the tablet download the APK over the LAN,
+  check its SHA-256 against `latest.json` and that it is a newer Home Kiosk, and install it. The app restarts on the
+  new version with its settings and its Home Assistant login intact.
+- **Device owner** tablets install silently. Without device owner, Android shows its own "update this app?" prompt on
+  the tablet and someone has to tap *Update*; the first time it also asks to allow Home Kiosk under *Install unknown
+  apps* (Settings → Updates → Allow in the app).
+- **Signing**: Android refuses an update signed with a different key. Releases built by
+  `.github/workflows/release.yml` all use the one key from `scripts/create-release-key.sh`. A tablet running a debug
+  build (CI artifact, Android Studio) has to be moved to a release build once, by hand: uninstall, `adb install` the
+  release APK, set it up again. From then on every release installs over the last.
+- `/local/` needs no login, so anything in `www` is readable by every device on the LAN; an APK holds no secrets.
+  The checksum catches a broken download, and the signature is what stops a foreign APK.
+
+### Getting a release into Home Assistant
+
+`scripts/homekiosk_fetch.py` (Python standard library only) downloads the newest release's APK into
+`www/homekiosk/` and writes `latest.json` beside it. Because the repository is private it needs a GitHub token: a
+fine-grained personal access token limited to this repository with *Contents: Read-only*.
+
+**From Home Assistant itself** (the tablet stays offline; Home Assistant fetches):
+
+1. Copy `scripts/homekiosk_fetch.py` to Home Assistant's config folder (`/config/homekiosk_fetch.py`).
+2. Add the token to `secrets.yaml`: `homekiosk_github_token: github_pat_…`
+3. Add to `configuration.yaml` and restart Home Assistant:
+   ```yaml
+   shell_command:
+     homekiosk_fetch: "python3 /config/homekiosk_fetch.py"
+   ```
+   (If `www` did not exist before, the restart is also what makes Home Assistant serve `/local/`.)
+4. Run the `shell_command.homekiosk_fetch` action after publishing a release: from Developer tools, a dashboard
+   button, or a script that also tells the tablet to look straight away:
+   ```yaml
+   script:
+     homekiosk_get_update:
+       alias: Get Home Kiosk update
+       sequence:
+         - action: shell_command.homekiosk_fetch
+         - action: button.press
+           target:
+             entity_id: button.<tablet>_check_for_update
+   ```
+
+**From a computer** with Home Assistant's config folder mounted (Samba add-on) or an APK at hand:
+
+```bash
+GH_TOKEN=github_pat_… python3 scripts/homekiosk_fetch.py --dest /Volumes/config/www/homekiosk   # newest release
+python3 scripts/homekiosk_fetch.py --apk homekiosk-1.2.3.apk --dest /Volumes/config/www/homekiosk   # a local APK
+```
+
+`latest.json` is `{"version": "1.2.3", "apk": "homekiosk-1.2.3.apk", "sha256": "…", "notes": "…"}`; `apk` is a file
+name beside it or a full URL. Another place than Home Assistant's `www` works too: set its address under Settings →
+Updates → *Update file* in the app.
+
 ### Example: a camera when someone is at the door, the dashboard again later
 
 ```yaml
@@ -185,6 +257,10 @@ text.hallway_tablet_page` and `data.value: <url>`.
   on `homeassistant/status`, publishes state (debounced, retained), motion events, camera frames, and runs commands.
   `ha/HaClient` (OkHttp) is the REST/WebSocket side: `tts_get_url`, `tts/engine/list`, `/api/config`;
   `ha/HaJson` (pure, tested) is its JSON.
+- `update/Updates` (pure, tested) reads `latest.json` and compares versions; `update/Updater` checks, downloads
+  and installs through Android's `PackageInstaller` (a session install: silent for a device owner, a system prompt
+  otherwise); `InstallResultReceiver` gets the outcome. After the install `kiosk/BootReceiver`
+  (`MY_PACKAGE_REPLACED`) brings the link and the dashboard back.
 - `device/Device` is the one object the bridge, the service and the UI act on; `service/KioskService` keeps the
   bridge up as a foreground service, from boot.
 - Settings are a flat `data class` in `SharedPreferences`, exposed as a `StateFlow` (`data/Settings`), edited by the
@@ -210,10 +286,12 @@ CI (`.github/workflows/ci.yml`) runs the same on every change and keeps the debu
 
 Once: `scripts/create-release-key.sh` creates the signing key and stores it as the `HOMEKIOSK_*` GitHub secrets. Then
 push a tag `v1.2.3`; `.github/workflows/release.yml` builds the signed APK and publishes a GitHub release with it.
-Every release is signed with the same key so the tablet installs it over the old one.
+Every release is signed with the same key so the tablet installs it over the old one. Keep the `.jks` file and its
+password somewhere safe: without that key no later version can update the installed app. The tablet then gets the
+release through Home Assistant ([Updates](#updates)).
 
 ## Not included on purpose
 
-Tabs, URL whitelists, a web admin page, remote APK install, barcode scanning, video playback, and the hundreds of
+Tabs, URL whitelists, a web admin page, installing other apps remotely, barcode scanning, video playback, and the hundreds of
 options of a general-purpose kiosk browser. If Home Assistant can't do it with the entities above, it's probably not
 needed on a wall tablet.
