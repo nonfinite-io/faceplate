@@ -235,6 +235,10 @@ async def test_backups_need_a_login_and_stay_out_of_www(hass, www, github, hass_
     assert (await anyone.get("/api/homekiosk/backups/kitchen/20260101-000000.json")).status == 401
     assert not (www / "backups").exists()
 
+    last, count = "sensor.home_kiosk_updates_last_settings_backup", "sensor.home_kiosk_updates_settings_backups"
+    assert hass.states.get(last).state == "unknown"
+    assert hass.states.get(count).state == "0"
+
     client = await hass_client()
     assert await (await client.get("/api/homekiosk/backups")).json() == {"backups": []}
 
@@ -249,6 +253,15 @@ async def test_backups_need_a_login_and_stay_out_of_www(hass, www, github, hass_
     assert (listed[0]["device"], listed[0]["name"], listed[0]["device_name"], listed[0]["app_version"]) == ("kitchen", name, "Kitchen tablet", "0.4.0")
     assert listed[0]["created"].endswith("+00:00")
     assert listed[0]["automatic"] is False
+
+    await hass.async_block_till_done()
+    state = hass.states.get(last)
+    assert state.state == listed[0]["created"]
+    assert (state.attributes["tablet"], state.attributes["device_id"], state.attributes["app_version"], state.attributes["automatic"]) == (
+        "Kitchen tablet", "kitchen", "0.4.0", False,
+    )
+    assert hass.states.get(count).state == "1"
+    assert hass.states.get(count).attributes["tablets"] == {"kitchen": 1}
 
     response = await client.get(f"/api/homekiosk/backups/kitchen/{name}")
     assert response.status == 200
@@ -299,6 +312,9 @@ async def test_only_the_newest_backups_are_kept(hass, www, github, hass_client):
     listed = (await (await client.get("/api/homekiosk/backups")).json())["backups"]
     assert len(listed) == 21  # the broken file is skipped
     assert listed[0]["name"] == max(first, second, key=lambda n: (n[:15], n))
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.home_kiosk_updates_settings_backups").state == "21"
+    assert hass.states.get("sensor.home_kiosk_updates_settings_backups").attributes["tablets"] == {"kitchen": 20, "hall": 1}
     assert [b for b in listed if b["device"] == "hall"] == [
         {"device": "hall", "name": "20260301-120000.json", "created": "2026-03-01T12:00:00+00:00", "device_name": "Hall", "app_version": "0.4.0", "automatic": True}
     ]

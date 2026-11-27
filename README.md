@@ -442,6 +442,9 @@ Settings → **Backup** in the app keeps the tablet's settings in Home Assistant
   the tablet and are never sent; a restore leaves the ones the tablet has untouched.
 - **Nothing is public.** Like the update files, the backups lie outside `www`, and the integration only answers a
   caller with the access token (`/api/homekiosk/backups`). They are part of Home Assistant's own backups.
+- **In Home Assistant** the integration shows a **Last settings backup** sensor (the time, with the tablet's name,
+  app version and whether it was automatic) and a **Settings backups** sensor (how many are kept, per tablet).
+  They follow each backup as it arrives (integration 0.4.2).
 - Needs the Home Kiosk integration 0.4.0 or newer in Home Assistant; with an older one the app says so.
 
 ## How it works

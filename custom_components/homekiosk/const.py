@@ -22,3 +22,5 @@ MANIFEST_NAME = "latest.json"
 BACKUP_FOLDER = "backups"
 BACKUPS_KEPT = 20
 MAX_BACKUP_BYTES = 256 * 1024
+# Sent when a tablet stored a backup, so the backup sensors read the folder again.
+SIGNAL_BACKUPS = "homekiosk_backups_changed"

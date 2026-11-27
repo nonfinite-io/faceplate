@@ -57,6 +57,12 @@
     "sensor": {
       "downloaded_version": {
         "name": "Downloaded version"
+      },
+      "last_backup": {
+        "name": "Last settings backup"
+      },
+      "backup_count": {
+        "name": "Settings backups"
       }
     },
     "button": {

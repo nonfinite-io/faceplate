@@ -15,8 +15,9 @@ from typing import Any
 from aiohttp import web
 
 from homeassistant.components.http import HomeAssistantView
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 
-from .const import API_PATH, BACKUP_FOLDER, BACKUPS_KEPT, DOMAIN, MAX_BACKUP_BYTES
+from .const import API_PATH, BACKUP_FOLDER, BACKUPS_KEPT, DOMAIN, MAX_BACKUP_BYTES, SIGNAL_BACKUPS
 
 DEVICE = re.compile(r"[a-z0-9_-]{1,64}")
 NAME = re.compile(r"\d{8}-\d{6}(-\d+)?\.json")
@@ -53,7 +54,7 @@ def _text(value: Any) -> str:
     return value[:100] if isinstance(value, str) else ""
 
 
-def _list(folder: str) -> list[dict[str, Any]]:
+def list_backups(folder: str) -> list[dict[str, Any]]:
     """Every kept backup of every tablet, newest first."""
     found: list[dict[str, Any]] = []
     if not os.path.isdir(folder):
@@ -98,7 +99,7 @@ class BackupListView(HomeAssistantView):
 
     async def get(self, request: web.Request) -> web.Response:
         hass = request.app["hass"]
-        return self.json({"backups": await hass.async_add_executor_job(_list, self._folder)})
+        return self.json({"backups": await hass.async_add_executor_job(list_backups, self._folder)})
 
 
 class BackupSaveView(HomeAssistantView):
@@ -125,6 +126,7 @@ class BackupSaveView(HomeAssistantView):
             return self.json_message("Not a Home Kiosk settings backup", 400)
         hass = request.app["hass"]
         name = await hass.async_add_executor_job(_save, self._folder, device, body, datetime.now(timezone.utc))
+        async_dispatcher_send(hass, SIGNAL_BACKUPS)
         return self.json({"name": name})
 
 
