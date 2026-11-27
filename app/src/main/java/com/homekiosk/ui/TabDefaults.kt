@@ -28,8 +28,7 @@ internal object TabDefaults {
         SettingsTab.POWER -> "Power saving goes off, and its schedule, battery triggers and what it turns down go back to how the app came."
         SettingsTab.SPEECH -> "The engine, voice, language, speed and pitch go back to how the app came: a Home Assistant engine has to be chosen again."
         SettingsTab.KIOSK -> "Kiosk mode goes off, and the settings open with ${KioskSettings.SETTINGS_TAPS_DEFAULT} taps in the top-left corner again. The PIN and the permissions stay."
-        SettingsTab.UPDATES -> "Updates come from the Home Kiosk integration in Home Assistant again."
-        SettingsTab.BACKUP -> "The automatic backup goes back on. Backups in Home Assistant stay."
+        SettingsTab.BACKUP_UPDATES -> "The automatic backup goes back on and updates come from the Home Kiosk integration in Home Assistant again. Backups in Home Assistant stay."
         SettingsTab.DASHBOARD, SettingsTab.HOME_ASSISTANT, SettingsTab.ABOUT -> null
     }
 
@@ -42,8 +41,8 @@ internal object TabDefaults {
     }
 
     /**
-     * [s] with the settings of [tab] at their defaults and everything else untouched. The Backup tab's one setting is
-     * kept outside [KioskSettings], so its tab changes nothing here.
+     * [s] with the settings of [tab] at their defaults and everything else untouched. The automatic backup switch is
+     * kept outside [KioskSettings], so the settings page puts that one back itself.
      */
     fun apply(tab: SettingsTab, s: KioskSettings): KioskSettings {
         val d = KioskSettings()
@@ -114,8 +113,8 @@ internal object TabDefaults {
                 settingsTapY = d.settingsTapY,
                 settingsTaps = d.settingsTaps,
             )
-            SettingsTab.UPDATES -> s.copy(updateUrl = d.updateUrl)
-            SettingsTab.DASHBOARD, SettingsTab.HOME_ASSISTANT, SettingsTab.BACKUP, SettingsTab.ABOUT -> s
+            SettingsTab.BACKUP_UPDATES -> s.copy(updateUrl = d.updateUrl)
+            SettingsTab.DASHBOARD, SettingsTab.HOME_ASSISTANT, SettingsTab.ABOUT -> s
         }
     }
 }
@@ -124,7 +123,7 @@ internal object TabDefaults {
 private const val CONFIRM_MS = 6000L
 
 /**
- * The foot of a settings tab: "Load defaults for this section", done on the second tap like Restore on the Backup tab.
+ * The foot of a settings tab: "Load defaults for this section", done on the second tap like Restore on the Backup & updates tab.
  * [onLoad] does the reset.
  */
 @Composable

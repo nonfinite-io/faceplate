@@ -95,8 +95,7 @@ internal enum class SettingsTab(val label: String) {
     HOME_ASSISTANT("Home Assistant"),
     SPEECH("Speech"),
     KIOSK("Kiosk"),
-    UPDATES("Updates"),
-    BACKUP("Backup"),
+    BACKUP_UPDATES("Backup & updates"),
     ABOUT("About"),
 }
 
@@ -766,7 +765,8 @@ fun SettingsScreen(
                                     }
                                 }
 
-                                SettingsTab.UPDATES -> {
+                                // Backup first: the button to back up sits right above the one that installs an update.
+                                SettingsTab.BACKUP_UPDATES -> BackupSection(graph) {
                                     Section("Updates") {
                                         StatusRow(
                                             "Home Kiosk ${appUpdate.installed}",
@@ -778,6 +778,7 @@ fun SettingsScreen(
                                                 OutlinedButton(onClick = { graph.device.updater.checkNow() }, enabled = !appUpdate.checking && !appUpdate.busy) { Text("Check now") }
                                             }
                                         }
+                                        Hint("Back up first (Back up now, above): an update keeps the settings, and the backup is there if one ever doesn't.")
                                         Hint("New versions are also offered in Home Assistant, as this tablet's App update; Install there updates the tablet.")
                                         TextRow("Update file", settings.updateUrl, KeyboardType.Uri, placeholder = Updates.manifestUrl("", settings.haBaseUrl)) { v -> update { it.copy(updateUrl = v) } }
                                         Hint("Empty: the Home Kiosk integration in Home Assistant, which wants the access token from the Home Assistant tab (README, Updates).")
@@ -795,8 +796,6 @@ fun SettingsScreen(
                                     }
                                 }
 
-                                SettingsTab.BACKUP -> BackupSection(graph)
-
                                 SettingsTab.ABOUT -> {
                                     Section("About") {
                                         Hint("Home Kiosk ${BuildConfig.VERSION_NAME} · Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}) · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
@@ -811,8 +810,8 @@ fun SettingsScreen(
                             DefaultsSection(tab) {
                                 // What is being typed is saved first, so the field shows the default afterwards.
                                 focusManager.clearFocus()
-                                if (tab == SettingsTab.BACKUP) graph.backups.setAutomatic(true)
-                                else update { TabDefaults.apply(tab, it) }
+                                if (tab == SettingsTab.BACKUP_UPDATES) graph.backups.setAutomatic(true)
+                                update { TabDefaults.apply(tab, it) }
                             }
                             Spacer(Modifier.height(24.dp))
                         }
