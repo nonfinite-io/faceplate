@@ -11,6 +11,8 @@ class Topics(val deviceId: String, val discoveryPrefix: String = "homeassistant"
     val motion = "$base/motion"
     /** `ON` whenever the microphone hears a sound; Home Assistant turns the sensor off by itself, as with [motion]. */
     val sound = "$base/sound"
+    /** `ON` whenever the accelerometer feels the tablet being bumped or picked up; switched off by Home Assistant, as with [motion]. */
+    val moved = "$base/moved"
     /** The latest front-camera frame, JPEG bytes. */
     val camera = "$base/camera"
     /** The latest screenshot, JPEG bytes. */

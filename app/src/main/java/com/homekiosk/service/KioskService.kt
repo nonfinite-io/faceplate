@@ -33,6 +33,8 @@ class KioskService : LifecycleService() {
         val graph = (application as KioskApp).graph
         startInForeground(notification("Connecting to Home Assistant…"))
         bridge = MqttBridge(graph.scope, graph.settings.settings, graph.device, graph.mqttStatus).also { it.start() }
+        // The accelerometer and its kind only feed Home Assistant, so they run with the link.
+        graph.device.sensors.start()
         lifecycleScope.launch {
             graph.settings.settings.map { it.mqttEnabled }.distinctUntilChanged().collect { if (!it) stopSelf() }
         }
@@ -55,6 +57,7 @@ class KioskService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        (application as KioskApp).graph.device.sensors.stop()
         bridge?.stop()
         bridge = null
         super.onDestroy()

@@ -5,6 +5,7 @@ import android.util.Log
 import com.homekiosk.BuildConfig
 import com.homekiosk.data.KioskSettings
 import com.homekiosk.device.Device
+import com.homekiosk.device.DeviceFacts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -62,6 +63,7 @@ class MqttBridge(
     private var lastState: String? = null
     private var lastMotionMs = 0L
     private var lastSoundMs = 0L
+    private var lastMovedMs = 0L
     @Volatile private var wanted = false
 
     fun start() {
@@ -88,12 +90,13 @@ class MqttBridge(
                 device.stateVersion.map { },
                 device.sounds.playingUrl.map { },
                 device.ambient.ambient.map { it.lux?.let { l -> (l / 5).roundToInt() } }.distinctUntilChanged().map { },
+                device.ambient.ambient.map { it.micActive }.distinctUntilChanged().map { },
                 flow { while (true) { emit(Unit); delay(STATE_TICK_MS) } },
             ).debounce(300).collect { publishState(force = false) }
         }
         // The device name or the Home Assistant address changed: the discovery payload carries them.
         jobs += scope.launch(Dispatchers.Default) {
-            settings.map { it.effectiveDeviceName to it.haBaseUrl }.distinctUntilChanged().drop(1).collect { publishDiscovery() }
+            settings.map { Triple(it.effectiveDeviceName, it.haBaseUrl, it.cameraSnapshots) }.distinctUntilChanged().drop(1).collect { publishDiscovery() }
         }
         // The update entity: versions, and the progress of an install.
         jobs += scope.launch(Dispatchers.Default) {
@@ -116,9 +119,18 @@ class MqttBridge(
             }
         }
         jobs += scope.launch(Dispatchers.Default) {
+            device.moved.collect { t ->
+                if (t - lastMovedMs >= MOTION_THROTTLE_MS) {
+                    lastMovedMs = t
+                    topics?.let { publish(it.moved, Discovery.PAYLOAD_ON.toByteArray(), qos = 0, retained = false) }
+                }
+            }
+        }
+        jobs += scope.launch(Dispatchers.Default) {
             while (true) {
                 delay(CAMERA_INTERVAL_MS)
-                if (client?.isConnected == true) device.camshotJpeg()?.let { jpeg -> topics?.let { publish(it.camera, jpeg, qos = 0, retained = false) } }
+                // Pictures leave the tablet only while the Camera pictures setting is on.
+                if (settings.value.cameraSnapshots && client?.isConnected == true) device.camshotJpeg()?.let { jpeg -> topics?.let { publish(it.camera, jpeg, qos = 0, retained = false) } }
             }
         }
     }
@@ -286,6 +298,12 @@ class MqttBridge(
             // Home Assistant drops the whole discovery payload over an invalid URL here, so only a proper http(s) origin.
             configurationUrl = KioskSettings.originOf(s.haBaseUrl).takeIf { it.startsWith("http") },
             canReboot = device.kiosk.isDeviceOwner,
+            sensors = device.sensors.available,
+            cameraPictures = s.cameraSnapshots,
+            batteryStates = DeviceFacts.BATTERY_STATES,
+            powerSources = DeviceFacts.POWER_SOURCES,
+            batteryHealths = DeviceFacts.BATTERY_HEALTHS,
+            orientations = DeviceFacts.ORIENTATIONS,
         )
         publish(t.discovery, Discovery.payload(t, info).toString().toByteArray(), qos = 1, retained = false)
     }
@@ -310,6 +328,15 @@ class MqttBridge(
 
     private fun handle(command: Command) {
         Log.i(TAG, "command: " + if (command is Command.Text) "Text(${command.key}, ${command.text.length} chars)" else command.toString())
+        // A setting from SettingEntities: through the same store as the tablet's own settings page, which follows it.
+        // The state follows by itself: the bridge republishes whenever the settings change.
+        val setting = SettingEntities.find(command.key)
+        if (setting != null) {
+            var accepted = false
+            device.settings.update { s -> setting.apply(s, command)?.also { accepted = true } ?: s }
+            if (!accepted) Log.w(TAG, "ignored: ${setting.key} doesn't take that value")
+            return
+        }
         when (command) {
             is Command.Switch -> when (command.key) {
                 Discovery.SCREEN -> device.setScreen(command.on)
@@ -344,6 +371,8 @@ class MqttBridge(
                 Discovery.SCREENSHOT -> device.screenshotJpeg()?.let { topics?.let { t -> publish(t.screenshot, it, qos = 0, retained = true) } }
                 Discovery.CLEAR_CACHE -> { device.clearSiteData(); device.loadStartUrl() }
                 Discovery.CHECK_UPDATE -> device.updater.checkNow()
+                Discovery.STOP_AUDIO -> device.stopAudio()
+                Discovery.FOREGROUND -> device.toForeground()
                 Discovery.UPDATE -> {
                     // Without device owner Android asks on the tablet; make sure the question can be seen.
                     device.screen.wake("update")
@@ -358,7 +387,7 @@ class MqttBridge(
 
     companion object {
         private const val TAG = "MqttBridge"
-        private const val STATE_TICK_MS = 30_000L
+        private const val STATE_TICK_MS = 10_000L
         private const val MOTION_THROTTLE_MS = 2_000L
         private const val CAMERA_INTERVAL_MS = 15_000L
         private const val RETRY_MS = 15_000L

@@ -11,6 +11,7 @@ import com.homekiosk.ambient.AmbientController
 import com.homekiosk.data.KioskSettings
 import com.homekiosk.data.SettingsStore
 import com.homekiosk.data.SpeechSource
+import com.homekiosk.ha.Discovery
 import com.homekiosk.ha.HaClient
 import com.homekiosk.ha.KioskSnapshot
 import com.homekiosk.kiosk.Kiosk
@@ -77,6 +78,11 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
         onSound = { _sound.tryEmit(it) },
         ownSound = { sounds.isAudible },
     )
+    private val _moved = MutableSharedFlow<Long>(extraBufferCapacity = 8)
+    /** Emits (elapsed-realtime ms) whenever the accelerometer feels the tablet being bumped or picked up. */
+    val moved: SharedFlow<Long> = _moved.asSharedFlow()
+    /** The hardware sensors Home Assistant gets; the service starts and stops them with the MQTT link. */
+    val sensors = SensorHub(context, onMoved = { _moved.tryEmit(it) }, onChange = { touch() })
     private val _microphonePermission = MutableStateFlow(Permissions.granted(context, Manifest.permission.RECORD_AUDIO))
     /** The microphone permission as last seen; the activity calls [refreshPermissions] when it may have changed. */
     val microphonePermission: StateFlow<Boolean> = _microphonePermission.asStateFlow()
@@ -108,10 +114,10 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
         scope.launch {
             settings.settings.map { it.tabletTtsEngine }.distinctUntilChanged().collect { sounds.selectEngine(it) }
         }
-        // The microphone listens exactly while wake on sound is on (and permitted): also with the display off, which
-        // is when a sound is the only thing left that can wake it without a touch.
+        // The microphone listens exactly while wake on sound or sound sensing is on (and permitted): also with the
+        // display off, which is when a sound is the only thing left that can wake it without a touch.
         scope.launch {
-            combine(settings.settings.map { it.soundDetection }, _microphonePermission) { on, allowed -> on && allowed }
+            combine(settings.settings.map { it.microphoneWanted }, _microphonePermission) { on, allowed -> on && allowed }
                 .distinctUntilChanged()
                 .collect { on -> if (on) ambient.microphone.start() else ambient.microphone.stop() }
         }
@@ -125,11 +131,13 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
 
     fun attach(h: KioskHost) {
         host = h
+        touch()
         pendingUrl?.let { pendingUrl = null; onMain { h.loadUrl(it) } }
     }
 
     fun detach(h: KioskHost) {
         if (host === h) host = null
+        touch()
     }
 
     fun onPageChanged(url: String) {
@@ -151,6 +159,7 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
         val s = settings.settings.value
         val sc = screen.state.value
         val battery = facts.battery()
+        val wifi = facts.wifi()
         return KioskSnapshot(
             screenOn = sc.screenOn,
             screensaver = sc.phase == ScreenPhase.SCREENSAVER,
@@ -172,6 +181,35 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
             ip = facts.ip4(),
             wakeReason = sc.wakeReason,
             appVersion = BuildConfig.VERSION_NAME,
+            settings = s,
+            screenState = when (sc.phase) {
+                ScreenPhase.AWAKE -> Discovery.SCREEN_AWAKE
+                ScreenPhase.SCREENSAVER -> Discovery.SCREEN_SCREENSAVER
+                ScreenPhase.OFF -> Discovery.SCREEN_OFF
+            },
+            brightnessNowPct = percent(sc.brightness),
+            soundLevelDb = ambient.soundLevelDb(),
+            motionLevelPct = ambient.motionLevelPercent(),
+            batteryState = battery.state,
+            powerSource = battery.source,
+            batteryHealth = battery.health,
+            batteryVolts = battery.volts,
+            wifiSignalDbm = wifi?.signalDbm,
+            wifiLinkMbps = wifi?.linkMbps,
+            memoryFreeMb = facts.memory().freeBytes / MEGABYTE,
+            storageFreeGb = runCatching { facts.storage().freeBytes.toDouble() / GIGABYTE }.getOrDefault(0.0),
+            uptimeSec = facts.uptimeSeconds(),
+            appUptimeSec = facts.appUptimeSeconds(),
+            cameraActive = ambient.camera.active,
+            microphoneActive = ambient.microphone.active,
+            audioPlaying = sounds.isAudible,
+            onScreen = isOnScreen,
+            orientation = facts.orientation(),
+            tiltDeg = sensors.tiltDegrees,
+            near = sensors.near,
+            pressureHpa = sensors.pressureHpa,
+            ambientTempC = sensors.temperatureC,
+            humidityPct = sensors.humidityPercent,
         )
     }
 
@@ -289,6 +327,12 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
     private fun speakOnTablet(line: String, s: KioskSettings) =
         sounds.speakOnDevice(line, Sounds.parseLocale(s.ttsLanguage), queue = false, voice = s.tabletTtsVoice, rate = s.tabletTtsRate, pitch = s.tabletTtsPitch)
 
+    /** Stops whatever the tablet is saying or playing. */
+    fun stopAudio() = onMain {
+        sounds.stop()
+        sounds.stopSpeech()
+    }
+
     fun playSound(url: String) {
         val u = url.trim()
         if (u.startsWith("http://") || u.startsWith("https://")) onMain { sounds.playUrl(u) }
@@ -314,6 +358,8 @@ class Device(private val context: Context, private val scope: CoroutineScope, va
 
     companion object {
         private const val TAG = "Device"
+        private const val MEGABYTE = 1_000_000L
+        private const val GIGABYTE = 1_000_000_000.0
 
         /** 0-100 % to the window's 0..1. */
         fun fraction(percent: Int): Float = (percent.coerceIn(0, 100) / 100f)

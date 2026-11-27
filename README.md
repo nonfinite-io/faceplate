@@ -32,7 +32,7 @@ the broker.
 | **Screen** | Brightness, optional auto brightness from the light sensor (or the front camera on tablets without one), a screensaver (black, optional clock, own brightness) after an idle time, screen off after an idle time. "Off" is either the display really off (device admin; the power button or Home Assistant wakes it) or a dark screen that keeps the camera watching so walking up wakes it. |
 | **Wake** | Touch; movement in front of the tablet (front camera, 4 fps, a 32×24 brightness grid, frames never stored or sent); a sound in the room (optional: the microphone measures loudness only, nothing is recorded, recognized or sent, see [Wake on sound](#wake-on-sound)); the room lights changing; or Home Assistant. |
 | **Speech** | `notify.send_message` to the tablet's *Speak* entity, and it speaks the line. By default a Home Assistant TTS engine (Google Translate, Google Cloud, Home Assistant Cloud, Piper…) renders the audio and the tablet fetches and plays it over the LAN: Google's voice, tablet offline. Alternatively the tablet's own engine speaks: Google Text-to-speech when installed (voice, speed and pitch in the app), else the system engine; it is also the fallback when Home Assistant can't render a line. |
-| **Home Assistant device** | Over MQTT discovery (you already run Mosquitto): *Screen*, *Screensaver*, *Wake on movement*, *Wake on sound*, *Maintenance mode* (touch off), *Kiosk mode* switches; *Brightness*, *Screensaver brightness*, *Screensaver timer*, *Screen off timer*, *Volume*, *Sound wake threshold* numbers; *Page* (text: shows the current page, set it to navigate); *Speak*, *Message* (a card on the screen), *Play sound* (a URL) notify entities; *Reload page*, *Start page*, *Restart app*, *Take screenshot*, *Clear site data*, *Check for update*, *Reboot tablet* (device owner) buttons; an *App* update entity (installed and newest version, *Install*); *Battery*, *Battery temperature*, *Room light*, *IP address*, *Last wake* sensors; *Plugged in*, *Motion* and *Sound* binary sensors; a *Camera* (front camera, one frame every 15 s while wake on movement is on) and a *Screenshot* image. Online/offline follows the tablet. |
+| **Home Assistant device** | Over MQTT discovery (you already run Mosquitto): *Screen*, *Screensaver*, *Wake on movement*, *Wake on sound*, *Maintenance mode* (touch off), *Kiosk mode* switches; *Brightness*, *Screensaver brightness*, *Screensaver timer*, *Screen off timer*, *Volume*, *Sound wake threshold* numbers; *Page* (text: shows the current page, set it to navigate); *Speak*, *Message* (a card on the screen), *Play sound* (a URL) notify entities; *Reload page*, *Start page*, *Restart app*, *Take screenshot*, *Clear site data*, *Check for update*, *Reboot tablet* (device owner) buttons; an *App* update entity (installed and newest version, *Install*); *Battery*, *Battery temperature*, *Room light*, *IP address*, *Last wake* sensors; *Plugged in*, *Motion* and *Sound* binary sensors; a *Camera* (front camera, one frame every 15 s while the camera is watching; can be switched off) and a *Screenshot* image. Plus the tablet's other sensors and every setting, see [Sensors and settings in Home Assistant](#sensors-and-settings-in-home-assistant). Online/offline follows the tablet. |
 | **Kiosk** | Optional: register as the home screen (starts at boot, Home returns to it, Back is off). With device owner (one adb command on a tablet without accounts) the full lock: no status bar, home or recents, no lock screen, screen stays on while charging. |
 | **Updates** | New versions install from Home Assistant, no cable: the APK sits in Home Assistant's `www` folder, the tablet shows up there as an update entity, *Install* does the rest (see [Updates](#updates)). |
 | **Settings** | One page, opened with five quick taps in the top-left corner (optionally behind a PIN). Everything above and nothing else. |
@@ -129,6 +129,64 @@ turned on from Home Assistant.
 - Cost: the lowest sample rate the microphone offers (8 kHz where available), one background-priority thread and a
   sum of squares per window. On Android 11 and later the system only lets the microphone be heard while the app is
   on screen.
+
+## Sensors and settings in Home Assistant
+
+Besides the entities in the table above, the tablet reports what its hardware can measure and lets Home Assistant
+change every setting of the settings page. Readings are refreshed every 10 s, events (motion, sound, a bump) at once.
+
+**Sensors**
+
+| Entity | What it is |
+|---|---|
+| *Room light* | Lux from the light sensor (or estimated from the front camera on tablets without one). |
+| *Sound level* | How loud the room was over the last 10 s, in dB above digital silence (0 to about 90). It is not a calibrated sound level meter, but it is steady enough for graphs and thresholds. Unknown while the microphone is off. |
+| *Sound* | On for 15 s after a sound that stands out from the background. |
+| *Movement* | The largest share of the front camera's view that moved in the last 10 s, in %. Unknown while the camera is off. |
+| *Motion* | On for 15 s after the front camera saw movement. |
+| *Tilt*, *Tablet moved* | From the accelerometer: the angle of the screen (0° lying flat, 90° upright on the wall) and a bump or pick-up (on for 15 s), for example to notice the tablet being taken off its mount. |
+| *Battery*, *Battery state*, *Power source*, *Battery health*, *Battery voltage*, *Battery temperature*, *Plugged in* | Power. |
+| *Screen state*, *Current brightness*, *Orientation*, *Last wake*, *Kiosk on screen* | The screen: awake, screensaver or off; the backlight as it is right now (auto brightness and the screensaver move it); landscape or portrait. |
+| *Wi-Fi signal*, *Wi-Fi link speed*, *IP address* | The network (the network's name is not read: Android would want the location permission for it). |
+| *Free memory*, *Free storage*, *Uptime*, *App uptime* | The tablet itself. |
+| *Camera watching*, *Microphone listening*, *Audio playing* | Whether the camera and the microphone are in use right now, and whether the tablet is making sound. |
+
+Sensors for hardware a tablet doesn't have are not created. A Fire HD 10 has a light sensor and an accelerometer; it
+has no proximity, air pressure, temperature or humidity sensor. On a tablet that has them they appear as *Something
+near*, *Air pressure*, *Room temperature* and *Humidity*.
+
+**Camera and microphone stay on the tablet.** Movement is a frame-to-frame comparison of a 32×24 brightness grid and
+sound is one loudness number per tenth of a second; both are worked out on the tablet and only the resulting numbers
+are sent. Three switches (in Settings → Sensors for Home Assistant, and in Home Assistant) decide what runs:
+
+- *Motion sensing* (off by default) keeps the camera watching for *Motion* and *Movement* while *Wake on movement*
+  is off. With wake on movement on, the sensors work anyway.
+- *Sound sensing* (off by default) keeps the microphone measuring for *Sound* and *Sound level* while *Wake on
+  sound* is off. The tablet asks for the microphone permission once, on its own screen.
+- *Camera pictures* (on by default, as before) sends the small picture for the *Camera* entity every 15 s. Switch it
+  off and no picture leaves the tablet; the *Camera* entity disappears from Home Assistant until it is switched on again.
+
+The camera only runs while the kiosk page is on the tablet's screen.
+
+**Settings.** Everything on the settings page is an entity under the device's *Configuration*: switches (*Auto
+brightness*, *Screensaver clock*, *Wake on movement*, *Wake on sound*, *Wake on light change*, *Kiosk mode*, the
+three above), numbers (*Brightness*, *Screensaver brightness*, the two timers, *Sound wake threshold*, *Tablet speech
+rate* and *pitch*), selects (*Screen off mode*, *Movement sensitivity*, *Speech source*) and texts (*Start page
+address*, *Home Assistant address*, *Home Assistant speech engine* and *voice*, *Speech language*, *Tablet speech
+engine* and *voice*, *Update file address*, *Device name*). Both sides edit the same stored settings: a change in
+Home Assistant shows on the tablet's settings page at once, and a change on the tablet shows in Home Assistant.
+
+Left out on purpose:
+
+- the **settings PIN**, the **Home Assistant token** and the **MQTT password**: secrets are never sent over MQTT,
+  neither as state nor as something to set;
+- the **MQTT link itself** (its switch, broker, port, user and the device id): changing those over the link would
+  cut it, and nothing in Home Assistant could bring it back.
+
+The PIN keeps guarding the settings page on the tablet. Entities in Home Assistant are guarded by Home Assistant's
+own login, as the existing ones always were.
+
+Two more buttons: *Stop audio* (stops speech and sounds) and *Show kiosk* (brings the app back to the front).
 
 ## From Home Assistant
 
@@ -327,6 +385,8 @@ text.hallway_tablet_page` and `data.value: <url>`.
   with `value_json.<key>`, and parses the commands; `ha/Topics` names the topics (`homekiosk/<device id>/…`);
   `ha/MqttBridge` (Eclipse Paho) connects with a last will, re-sends discovery when Home Assistant announces itself
   on `homeassistant/status`, publishes state (debounced, retained), motion events, camera frames, and runs commands.
+  `ha/SettingEntities` (pure, tested) is the table of settings Home Assistant edits: each one's entity, state and
+  how a command changes the settings.
   `ha/HaClient` (OkHttp) is the REST/WebSocket side: `tts_get_url`, `tts/engine/list`, `/api/config`;
   `ha/HaJson` (pure, tested) is its JSON.
 - `custom_components/homekiosk` is the Home Assistant side of updates: `release.py` reads GitHub's newest release
@@ -336,6 +396,10 @@ text.hallway_tablet_page` and `data.value: <url>`.
   and installs through Android's `PackageInstaller` (a session install: silent for a device owner, a system prompt
   otherwise); `InstallResultReceiver` gets the outcome. After the install `kiosk/BootReceiver`
   (`MY_PACKAGE_REPLACED`) brings the link and the dashboard back.
+- `device/SensorHub` reads the accelerometer and whichever of proximity, pressure, temperature and humidity the
+  tablet has; `device/Posture` (pure, tested) turns gravity into a tilt and notices bumps; `ambient/RollingWindow`
+  (pure, tested) averages the last seconds for the *Sound level* and *Movement* sensors; `device/DeviceFacts` reads
+  battery, Wi-Fi, memory and storage.
 - `device/Device` is the one object the bridge, the service and the UI act on; `service/KioskService` keeps the
   bridge up as a foreground service, from boot.
 - Settings are a flat `data class` in `SharedPreferences`, exposed as a `StateFlow` (`data/Settings`), edited by the

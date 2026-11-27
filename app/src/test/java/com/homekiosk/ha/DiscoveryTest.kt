@@ -1,5 +1,8 @@
 package com.homekiosk.ha
 
+import com.homekiosk.data.KioskSettings
+import com.homekiosk.data.ScreenOffMode
+import com.homekiosk.data.Sensitivity
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -94,6 +97,12 @@ class DiscoveryTest {
         brightnessPct = 80, screensaverBrightnessPct = 5, screensaverTimerSec = 60, screenOffTimerSec = 600, volumePct = 40,
         url = "http://ha:8123/lovelace-wall/0", batteryPct = 100, batteryTempC = 24.3, plugged = true, illuminance = 123.46,
         ip = "192.168.1.50", wakeReason = "touch", appVersion = "1.2.3",
+        settings = KioskSettings(startUrl = "http://ha:8123/kitchen", haToken = "secret-token", mqttPassword = "secret-password", settingsPin = "4711", tabletTtsRate = 1.1f),
+        screenState = Discovery.SCREEN_AWAKE, brightnessNowPct = 64, soundLevelDb = 41.6, motionLevelPct = 7,
+        batteryState = "charging", powerSource = "ac", batteryHealth = "good", batteryVolts = 4.1234,
+        wifiSignalDbm = -58, wifiLinkMbps = 72, memoryFreeMb = 812, storageFreeGb = 11.26, uptimeSec = 3725, appUptimeSec = 59,
+        cameraActive = true, microphoneActive = false, audioPlaying = false, onScreen = true, orientation = "landscape",
+        tiltDeg = 88.4, near = null, pressureHpa = null, ambientTempC = null, humidityPct = null,
     )
 
     @Test
@@ -170,5 +179,126 @@ class DiscoveryTest {
         assertEquals(255, busy["release_summary"]!!.jsonPrimitive.content.length)
         assertEquals("true", busy["in_progress"]!!.jsonPrimitive.content)
         assertEquals(40, busy["update_percentage"]!!.jsonPrimitive.content.toInt())
+    }
+
+    private val everySensor = Discovery.DeviceInfo(
+        "x", "a", "m", "1", null, canReboot = false,
+        sensors = setOf(Discovery.TILT, Discovery.MOVED, Discovery.NEAR, Discovery.PRESSURE, Discovery.AMBIENT_TEMPERATURE, Discovery.HUMIDITY),
+    )
+
+    @Test
+    fun `sensors of hardware the tablet lacks are not announced`() {
+        val optional = listOf(Discovery.TILT, Discovery.MOVED, Discovery.NEAR, Discovery.PRESSURE, Discovery.AMBIENT_TEMPERATURE, Discovery.HUMIDITY)
+        val without = Discovery.payload(t, info)["cmps"]!!.jsonObject
+        for (k in optional) assertFalse(k, without.containsKey(k))
+        val with = Discovery.payload(t, everySensor)["cmps"]!!.jsonObject
+        for (k in optional) assertTrue(k, with.containsKey(k))
+        assertEquals(t.moved, with[Discovery.MOVED]!!.jsonObject["state_topic"]!!.jsonPrimitive.content)
+        // A Fire HD 10: the accelerometer only.
+        val fire = Discovery.payload(t, Discovery.DeviceInfo("x", "a", "m", "1", null, false, sensors = setOf(Discovery.TILT, Discovery.MOVED)))["cmps"]!!.jsonObject
+        assertTrue(fire.containsKey(Discovery.TILT))
+        assertFalse(fire.containsKey(Discovery.NEAR))
+    }
+
+    @Test
+    fun `the new sensors read the shared state and say unknown without a reading`() {
+        val cmps = Discovery.payload(t, everySensor)["cmps"]!!.jsonObject
+        assertEquals("sound_pressure", cmps[Discovery.SOUND_LEVEL]!!.jsonObject["device_class"]!!.jsonPrimitive.content)
+        assertEquals("dB", cmps[Discovery.SOUND_LEVEL]!!.jsonObject["unit_of_measurement"]!!.jsonPrimitive.content)
+        assertEquals("signal_strength", cmps[Discovery.WIFI_SIGNAL]!!.jsonObject["device_class"]!!.jsonPrimitive.content)
+        assertEquals(Discovery.SCREEN_STATES, cmps[Discovery.SCREEN_STATE]!!.jsonObject["options"]!!.jsonArray.map { it.jsonPrimitive.content })
+        val s = Discovery.statePayload(snapshot())
+        assertEquals(42, s[Discovery.SOUND_LEVEL]!!.jsonPrimitive.content.toInt())
+        assertEquals(7, s[Discovery.MOTION_LEVEL]!!.jsonPrimitive.content.toInt())
+        assertEquals("awake", s[Discovery.SCREEN_STATE]!!.jsonPrimitive.content)
+        assertEquals(4.12, s[Discovery.BATTERY_VOLTAGE]!!.jsonPrimitive.content.toDouble(), 0.0001)
+        assertEquals(-58, s[Discovery.WIFI_SIGNAL]!!.jsonPrimitive.content.toInt())
+        assertEquals(11.3, s[Discovery.STORAGE_FREE]!!.jsonPrimitive.content.toDouble(), 0.0001)
+        assertEquals(3720, s[Discovery.UPTIME]!!.jsonPrimitive.content.toInt()) // whole minutes
+        assertEquals(0, s[Discovery.APP_UPTIME]!!.jsonPrimitive.content.toInt())
+        assertEquals("ON", s[Discovery.CAMERA_ACTIVE]!!.jsonPrimitive.content)
+        assertEquals("OFF", s[Discovery.MICROPHONE_ACTIVE]!!.jsonPrimitive.content)
+        assertEquals(88, s[Discovery.TILT]!!.jsonPrimitive.content.toInt())
+        assertEquals(JsonNull, s[Discovery.NEAR])
+        // Microphone and camera off, no Wi-Fi: unknown, not zero.
+        val off = Discovery.statePayload(snapshot().copy(soundLevelDb = null, motionLevelPct = null, wifiSignalDbm = null, wifiLinkMbps = null, batteryVolts = null))
+        for (k in listOf(Discovery.SOUND_LEVEL, Discovery.MOTION_LEVEL, Discovery.WIFI_SIGNAL, Discovery.WIFI_SPEED, Discovery.BATTERY_VOLTAGE)) assertEquals(k, JsonNull, off[k])
+        assertEquals("ON", Discovery.statePayload(snapshot().copy(near = true))[Discovery.NEAR]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `camera entity is removed while camera pictures are off`() {
+        val off = Discovery.payload(t, Discovery.DeviceInfo("x", "a", "m", "1", null, false, cameraPictures = false))["cmps"]!!.jsonObject[Discovery.CAMERA]!!.jsonObject
+        assertEquals(setOf("p"), off.keys)
+        assertEquals("camera", off["p"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `every setting is an editable entity with its state`() {
+        val cmps = Discovery.payload(t, info)["cmps"]!!.jsonObject
+        val s = Discovery.statePayload(snapshot())
+        val platforms = mapOf("auto_brightness" to "switch", "tablet_tts_rate" to "number", "screen_off_mode" to "select", "start_url" to "text")
+        for (e in SettingEntities.ALL) {
+            val c = cmps[e.key]!!.jsonObject
+            assertEquals(e.key, t.command(e.key), c["command_topic"]!!.jsonPrimitive.content)
+            assertEquals(e.key, t.state, c["state_topic"]!!.jsonPrimitive.content)
+            assertEquals(e.key, "config", c["entity_category"]!!.jsonPrimitive.content)
+            assertTrue(e.key, s.containsKey(e.key))
+            platforms[e.key]?.let { assertEquals(e.key, it, c["p"]!!.jsonPrimitive.content) }
+        }
+        assertEquals("http://ha:8123/kitchen", s["start_url"]!!.jsonPrimitive.content)
+        assertEquals(1.1, s["tablet_tts_rate"]!!.jsonPrimitive.content.toDouble(), 0.0)
+        assertEquals("Dark screen", s["screen_off_mode"]!!.jsonPrimitive.content)
+        assertEquals(ScreenOffMode.entries.map { it.label }, cmps["screen_off_mode"]!!.jsonObject["options"]!!.jsonArray.map { it.jsonPrimitive.content })
+        // The setting keys don't collide with the entities that were there before.
+        val keys = SettingEntities.ALL.map { it.key }
+        assertEquals(keys.size, keys.toSet().size)
+        assertTrue((keys intersect (Discovery.SWITCHES + Discovery.NUMBERS + Discovery.TEXTS + Discovery.BUTTONS).toSet()).isEmpty())
+    }
+
+    @Test
+    fun `secrets and the link's own settings never reach Home Assistant`() {
+        val discovery = Discovery.payload(t, info).toString()
+        val state = Discovery.statePayload(snapshot()).toString()
+        for (secret in listOf("secret-token", "secret-password", "4711")) {
+            assertFalse(state.contains(secret))
+            assertFalse(discovery.contains(secret))
+        }
+        for (key in listOf("pin", "settings_pin", "ha_token", "token", "mqtt_password", "mqtt_host", "mqtt_port", "mqtt_user", "mqtt_enabled", "device_id")) {
+            assertNull(key, SettingEntities.find(key))
+            assertEquals(Command.Unknown(key, "x"), Discovery.parseCommand(key, "x"))
+        }
+    }
+
+    @Test
+    fun `setting commands change the settings and bad values are refused`() {
+        val base = KioskSettings()
+        fun send(key: String, payload: String): KioskSettings? = SettingEntities.find(key)!!.apply(base, Discovery.parseCommand(key, payload))
+        assertEquals(true, send("auto_brightness", "ON")!!.autoBrightness)
+        assertEquals(false, send("camera_snapshots", "OFF")!!.cameraSnapshots)
+        assertEquals(true, send("sound_sensor", "ON")!!.soundSensor)
+        assertEquals(true, send("motion_sensor", "ON")!!.motionSensor)
+        assertNull(send("auto_brightness", "maybe"))
+        assertEquals(ScreenOffMode.DISPLAY_OFF, send("screen_off_mode", "Display off")!!.screenOffMode)
+        assertEquals(Sensitivity.HIGH, send("motion_sensitivity", "high")!!.motionSensitivity)
+        assertEquals(Sensitivity.LOW, send("motion_sensitivity", "LOW")!!.motionSensitivity)
+        assertNull(send("motion_sensitivity", "extreme"))
+        assertEquals(1.5f, send("tablet_tts_rate", "1.5")!!.tabletTtsRate, 0.0001f)
+        assertEquals(2f, send("tablet_tts_pitch", "9")!!.tabletTtsPitch, 0.0001f) // clamped to the entity's range
+        assertNull(send("tablet_tts_rate", "fast"))
+        val started = send("start_url", " http://ha:8123/kitchen-tablet/home ")!!
+        assertEquals("http://ha:8123/kitchen-tablet/home", started.startUrl)
+        assertTrue(started.setupDone)
+        assertNull(send("start_url", "javascript:alert(1)"))
+        assertEquals("", send("start_url", "")!!.startUrl)
+        assertEquals("Kitchen tablet", send("device_name", "Kitchen tablet")!!.deviceName)
+        assertEquals("tts.google_en_com", send("tts_engine", "tts.google_en_com")!!.ttsEngine)
+        assertNull(send("ha_url", "homeassistant"))
+    }
+
+    @Test
+    fun `new buttons parse`() {
+        assertEquals(Command.Press("stop_audio"), Discovery.parseCommand("stop_audio", "PRESS"))
+        assertEquals(Command.Press("foreground"), Discovery.parseCommand("foreground", "PRESS"))
     }
 }
