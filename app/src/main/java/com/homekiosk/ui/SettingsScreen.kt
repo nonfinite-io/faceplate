@@ -1,5 +1,7 @@
 package com.homekiosk.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.os.SystemClock
 import android.provider.Settings
@@ -66,8 +68,14 @@ import com.homekiosk.data.KioskSettings
 import com.homekiosk.data.ScreenOffMode
 import com.homekiosk.data.Sensitivity
 import com.homekiosk.data.SpeechSource
+import com.homekiosk.data.StreamLens
+import com.homekiosk.data.StreamResolution
 import com.homekiosk.ha.MqttStatus
 import com.homekiosk.ha.TtsEngine
+import com.homekiosk.stream.RtspServer
+import com.homekiosk.stream.StreamAddresses
+import com.homekiosk.stream.StreamState
+import com.homekiosk.stream.StreamStatus
 import com.homekiosk.update.Updates
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -79,6 +87,7 @@ internal enum class SettingsTab(val label: String) {
     DASHBOARD("Dashboard"),
     SCREEN("Screen"),
     WAKE("Wake & sensors"),
+    CAMERA_STREAM("Camera stream"),
     HOME_ASSISTANT("Home Assistant"),
     SPEECH("Speech"),
     KIOSK("Kiosk"),
@@ -98,6 +107,7 @@ fun SettingsScreen(
     onRequestCamera: () -> Unit,
     microphonePermission: Boolean,
     onRequestMicrophone: () -> Unit,
+    onPickTapSpot: () -> Unit,
     onClose: () -> Unit,
     onExit: () -> Unit,
 ) {
@@ -109,6 +119,7 @@ fun SettingsScreen(
     val lastSpeech by graph.device.lastSpeech.collectAsStateWithLifecycle()
     val tabletTts by graph.device.sounds.tabletTts.collectAsStateWithLifecycle()
     val appUpdate by graph.device.updater.state.collectAsStateWithLifecycle()
+    val stream by graph.device.stream.status.collectAsStateWithLifecycle()
     val kiosk = graph.kiosk
     val focusManager = LocalFocusManager.current
     var tab by rememberSaveable { mutableStateOf(SettingsTab.DASHBOARD) }
@@ -126,6 +137,12 @@ fun SettingsScreen(
     val batteryUnrestricted = remember(tick) { kiosk.isBatteryUnrestricted }
     var batteryNoPage by remember { mutableStateOf(false) }
     val installsAllowed = remember(tick) { graph.device.updater.canRequestInstalls }
+    val ipAddress = remember(tick) { graph.device.ipAddress() }
+    var copied by remember { mutableStateOf("") }
+    fun copy(text: String) {
+        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Home Kiosk", text))
+        copied = text
+    }
 
     // Home Assistant: connection check and the TTS engines, fetched when the address or token change.
     var haStatus by remember { mutableStateOf("") }
@@ -209,6 +226,7 @@ fun SettingsScreen(
                                             "Wake on movement",
                                             when {
                                                 !cameraPermission -> "Needs the camera permission."
+                                                settings.streamReady -> "The camera stream has the camera and watches for movement as well."
                                                 ambient.cameraActive && settings.cameraSnapshots -> "Front camera is watching. Home Assistant gets one small picture every 15 s (Camera pictures, below)."
                                                 ambient.cameraActive -> "Front camera is watching. Frames never leave the tablet."
                                                 else -> "Front camera, a few frames a second; frames never leave the tablet."
@@ -322,6 +340,107 @@ fun SettingsScreen(
                                             "Sends a small front-camera picture to Home Assistant's Camera entity every 15 s while the camera is watching. Off: no picture leaves the tablet and the entity is removed.",
                                             settings.cameraSnapshots,
                                         ) { v -> update { it.copy(cameraSnapshots = v) } }
+                                    }
+                                }
+
+                                SettingsTab.CAMERA_STREAM -> {
+                                    Section("Camera stream") {
+                                        SwitchRow(
+                                            "Stream the camera",
+                                            "Makes the tablet a network camera for a video recorder such as Blue Iris (RTSP: H.264 video, AAC sound). " +
+                                                "While it is on, the camera stays on" + (if (settings.streamAudio) " and the microphone listens" else "") +
+                                                ", also with the screen dark or off, and the tablet doesn't sleep.",
+                                            settings.streamEnabled,
+                                        ) { v -> update { it.copy(streamEnabled = v) } }
+                                        Hint(streamStatusText(stream))
+                                        if (settings.streamEnabled && !cameraPermission) Button(onClick = onRequestCamera) { Text("Allow camera") }
+                                        if (settings.streamEnabled && settings.streamAudio && !microphonePermission) {
+                                            Button(onClick = onRequestMicrophone) { Text("Allow microphone") }
+                                            Hint("Without it the stream has no sound. If nothing happens, allow it in the tablet's Settings > Apps > Home Kiosk > Permissions.")
+                                        }
+                                    }
+
+                                    Section("Login") {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            Column(Modifier.weight(1f)) {
+                                                TextRow("User name", settings.streamUser, KeyboardType.Ascii) { v -> update { it.copy(streamUser = v) } }
+                                            }
+                                            Column(Modifier.weight(1f)) {
+                                                SecretRow("Password", settings.streamPassword.isNotEmpty(), KeyboardType.Password) { v -> update { it.copy(streamPassword = v) } }
+                                            }
+                                        }
+                                        Hint(
+                                            "Both are required; nothing is served without them. The recorder logs in with them (Digest or Basic). " +
+                                                "They stay on the tablet and are not sent to Home Assistant. Ten wrong logins lock an address out for five minutes."
+                                        )
+                                    }
+
+                                    Section("Addresses for the recorder") {
+                                        if (ipAddress.isBlank()) {
+                                            Hint("The tablet has no network address right now.")
+                                        } else {
+                                            val rtsp = StreamAddresses.rtsp(ipAddress, settings.streamPort, settings.streamPath)
+                                            StatusRow("Video and sound (RTSP)", rtsp) { Button(onClick = { copy(rtsp) }) { Text(if (copied == rtsp) "Copied" else "Copy") } }
+                                            if (settings.streamHttpPort != 0) {
+                                                val snapshot = StreamAddresses.snapshot(ipAddress, settings.streamHttpPort)
+                                                val mjpeg = StreamAddresses.mjpeg(ipAddress, settings.streamHttpPort)
+                                                StatusRow("Still picture (JPEG)", snapshot) { Button(onClick = { copy(snapshot) }) { Text(if (copied == snapshot) "Copied" else "Copy") } }
+                                                StatusRow("Motion JPEG", mjpeg) { Button(onClick = { copy(mjpeg) }) { Text(if (copied == mjpeg) "Copied" else "Copy") } }
+                                                if (settings.streamOnvif) {
+                                                    val onvif = StreamAddresses.onvif(ipAddress, settings.streamHttpPort)
+                                                    StatusRow("ONVIF", onvif) { Button(onClick = { copy(onvif) }) { Text(if (copied == onvif) "Copied" else "Copy") } }
+                                                }
+                                            }
+                                            Hint(
+                                                "Blue Iris: add a camera, Network IP, type the tablet's address with port ${settings.streamPort}, the user name and password, " +
+                                                    "and /${settings.streamPath} as the video path (RTSP H.264). Give the tablet a fixed address in your router so it keeps this one."
+                                            )
+                                        }
+                                    }
+
+                                    Section("Picture and sound") {
+                                        ChoiceRow("Camera", StreamLens.entries, settings.streamLens, { it.label }) { v -> update { it.copy(streamLens = v) } }
+                                        ChoiceRow("Picture size", StreamResolution.entries, settings.streamResolution, { it.label }) { v -> update { it.copy(streamResolution = v) } }
+                                        ChoiceRow("Pictures per second", (STREAM_FPS_CHOICES + settings.streamFps).distinct().sorted(), settings.streamFps, { "$it" }) { v -> update { it.copy(streamFps = v) } }
+                                        ChoiceRow("Bit rate", (STREAM_BITRATE_CHOICES + settings.streamBitrateKbps).distinct().sorted(), settings.streamBitrateKbps, ::bitrateLabel) { v -> update { it.copy(streamBitrateKbps = v) } }
+                                        SwitchRow("Sound", "The microphone's sound travels with the picture (AAC, 16 kHz).", settings.streamAudio) { v -> update { it.copy(streamAudio = v) } }
+                                        Hint(
+                                            "The camera's nearest size at or below the chosen one is used" + (if (stream.videoSize.isNotEmpty()) " (now ${stream.videoSize})" else "") +
+                                                ". 1280 × 720 at 15 pictures a second and 1.5 Mbit/s is easy on this tablet; more makes it warmer. " +
+                                                "The picture is as the camera sees it: for a tablet mounted upright, rotate it in the recorder."
+                                        )
+                                    }
+
+                                    Section("Network") {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            Column(Modifier.weight(1f)) {
+                                                TextRow("RTSP port", settings.streamPort.toString(), KeyboardType.Number) { v -> v.toIntOrNull()?.let { p -> update { it.copy(streamPort = p) } } }
+                                            }
+                                            Column(Modifier.weight(1f)) {
+                                                TextRow("Path", settings.streamPath, KeyboardType.Ascii) { v -> update { it.copy(streamPath = v) } }
+                                            }
+                                            Column(Modifier.weight(1f)) {
+                                                TextRow("Pictures port (HTTP)", settings.streamHttpPort.toString(), KeyboardType.Number) { v -> v.toIntOrNull()?.let { p -> update { it.copy(streamHttpPort = p) } } }
+                                            }
+                                        }
+                                        SwitchRow(
+                                            "Let recorders find the camera (ONVIF)",
+                                            "ONVIF-compatible: a recorder's camera search finds the tablet and, with the user name and password, reads the stream's " +
+                                                "address by itself. In Blue Iris: Find/inspect, with port ${settings.streamHttpPort} as the HTTP port. Needs the pictures port.",
+                                            settings.streamOnvif,
+                                        ) { v -> update { it.copy(streamOnvif = v) } }
+                                        Hint(
+                                            "Ports from ${KioskSettings.STREAM_PORT_MIN} up. Pictures port 0 switches the still picture, Motion JPEG and ONVIF off. " +
+                                                "Up to ${RtspServer.MAX_VIEWERS} viewers at once. Nothing is encrypted: this is for the home network, not the internet."
+                                        )
+                                    }
+
+                                    Section("With the other sensors") {
+                                        Hint(
+                                            "While the stream is on it has the camera (and with Sound, the microphone). Wake on movement, wake on sound and the " +
+                                                "Home Assistant sensors keep working: they get what they need from the stream. Home Assistant has a switch for the stream " +
+                                                "and its status, never the login."
+                                        )
                                     }
                                 }
 
@@ -516,8 +635,27 @@ fun SettingsScreen(
                                         ) {
                                             if (!overlayAllowed) Button(onClick = { open(kiosk.overlayPermissionIntent()) }) { Text("Allow") }
                                         }
+                                    }
+                                    Section("Opening the settings") {
+                                        StatusRow(
+                                            "Tap spot",
+                                            if (settings.settingsTapX == 0f && settings.settingsTapY == 0f) "The top-left corner."
+                                            else "${(settings.settingsTapX * 100).roundToInt()} % from the left, ${(settings.settingsTapY * 100).roundToInt()} % from the top.",
+                                        ) {
+                                            Button(onClick = { focusManager.clearFocus(); onPickTapSpot() }) { Text("Choose on screen") }
+                                        }
+                                        ChoiceRow(
+                                            "Taps",
+                                            (KioskSettings.SETTINGS_TAPS_MIN..KioskSettings.SETTINGS_TAPS_MAX).toList(),
+                                            settings.settingsTaps,
+                                            { "$it" },
+                                        ) { n -> update { it.copy(settingsTaps = n) } }
+                                        Hint(
+                                            "${settings.settingsTaps} quick taps on the spot open the settings. " +
+                                                "${SettingsTapDetector.RESCUE_TAPS} quick taps in the top-left corner always open them too, in case the spot is forgotten."
+                                        )
                                         SecretRow("Settings PIN", settings.settingsPin.isNotEmpty(), KeyboardType.NumberPassword) { v -> update { it.copy(settingsPin = v) } }
-                                        Hint("Asked after the five taps in the top-left corner that open the settings.")
+                                        Hint("Asked after the taps that open the settings.")
                                     }
                                 }
 
@@ -586,6 +724,26 @@ fun SettingsScreen(
 }
 
 private val TIMER_CHOICES = listOf(0, 30, 60, 120, 300, 600, 1200, 1800, 3600)
+private val STREAM_FPS_CHOICES = listOf(5, 10, 15, 20, 25, 30)
+private val STREAM_BITRATE_CHOICES = listOf(500, 1000, 1500, 2000, 3000, 4000, 6000)
+
+private fun bitrateLabel(kbps: Int): String = if (kbps < 1000) "$kbps kbit/s" else "${"%.1f".format(kbps / 1000.0)} Mbit/s"
+
+/** The camera stream's status line on its settings tab. */
+internal fun streamStatusText(s: StreamStatus): String {
+    val size = if (s.videoSize.isNotEmpty()) ", ${s.videoSize}" else ""
+    val sound = if (s.audio) ", with sound" else ", no sound"
+    val note = if (s.detail.isNotEmpty()) " ${s.detail}." else ""
+    return when (s.state) {
+        StreamState.OFF -> "Off."
+        StreamState.NEEDS_LOGIN -> "Waiting for a user name and a password below: the stream starts once both are set."
+        StreamState.NEEDS_CAMERA -> "Needs the camera permission."
+        StreamState.STARTING -> "Starting the camera…"
+        StreamState.READY -> "On$sound. Nobody is watching right now.$note"
+        StreamState.STREAMING -> "Streaming to ${s.viewers} ${if (s.viewers == 1) "viewer" else "viewers"}$size$sound.$note"
+        StreamState.ERROR -> "Not working: ${s.detail}."
+    }
+}
 
 /** The usual choices plus the current value, which Home Assistant may have set to anything. */
 private fun timerChoices(current: Int): List<Int> = (TIMER_CHOICES + current).distinct().sorted()

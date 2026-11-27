@@ -41,7 +41,7 @@ import java.util.concurrent.TimeUnit
  * the newest APK and a small `latest.json`, and hands them out only to a caller with an access token (the tablet uses
  * the long-lived token from Settings). The tablet reads the manifest every hour and when asked, shows the result as
  * an `update` entity, and on *Install* downloads the APK, checks its SHA-256 and hands it to Android's package
- * installer. A device owner installs silently; otherwise
+ * installer. A device owner installs silently, and so does Android 12 and later; otherwise
  * Android asks on the tablet. Android itself only accepts an APK signed with the same key as the installed app.
  */
 class Updater(private val context: Context, private val scope: CoroutineScope, private val settings: StateFlow<KioskSettings>) {
@@ -224,6 +224,9 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
             setSize(apk.length())
+            // Android 12 and later let an app update itself without a prompt (with UPDATE_PACKAGES_WITHOUT_USER_ACTION
+            // in the manifest). Where Android still wants a confirmation it asks as before (InstallResultReceiver).
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
         val sessionId = installer.createSession(params)
         try {

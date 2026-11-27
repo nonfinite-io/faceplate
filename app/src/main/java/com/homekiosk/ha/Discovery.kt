@@ -68,6 +68,10 @@ data class KioskSnapshot(
     val pressureHpa: Double?,
     val ambientTempC: Double?,
     val humidityPct: Double?,
+    /** Where the camera stream stands: one of [Discovery.STREAM_STATES]. */
+    val streamState: String = Discovery.STREAM_STATES.first(),
+    /** How many players are watching the camera stream. */
+    val streamViewers: Int = 0,
 )
 
 /** A command Home Assistant sent (an entity was operated). */
@@ -152,6 +156,10 @@ object Discovery {
     const val PRESSURE = "pressure"
     const val AMBIENT_TEMPERATURE = "ambient_temperature"
     const val HUMIDITY = "humidity"
+    const val STREAM_STATUS = "stream_status"
+    const val STREAM_VIEWERS = "stream_viewers"
+    /** The keys of `StreamState`, in its order. */
+    val STREAM_STATES = listOf("off", "needs_login", "needs_camera", "starting", "ready", "streaming", "error")
 
     const val SCREEN_AWAKE = "awake"
     const val SCREEN_SCREENSAVER = "screensaver"
@@ -334,7 +342,8 @@ object Discovery {
                         state(e.key); command(e.key); icon(e.icon); config()
                         this["min"] = JsonPrimitive(e.min); this["max"] = JsonPrimitive(e.max); this["step"] = JsonPrimitive(e.step)
                         e.unit?.let { this["unit_of_measurement"] = JsonPrimitive(it) }
-                        this["mode"] = JsonPrimitive("slider")
+                        // A port number or a bit rate is typed, not dragged.
+                        this["mode"] = JsonPrimitive(if (e.max - e.min > 1000) "box" else "slider")
                     }
                     is SettingEntity.Choice -> component(e.key, "select", e.name) {
                         state(e.key); command(e.key); icon(e.icon); config()
@@ -383,6 +392,10 @@ object Discovery {
             component(MICROPHONE_ACTIVE, "binary_sensor", "Microphone listening") { onOff(MICROPHONE_ACTIVE, "running"); icon("mdi:microphone"); diagnostic() }
             component(AUDIO_PLAYING, "binary_sensor", "Audio playing") { onOff(AUDIO_PLAYING, "running"); icon("mdi:speaker-wireless") }
             component(ON_SCREEN, "binary_sensor", "Kiosk on screen") { onOff(ON_SCREEN, null); icon("mdi:monitor-dashboard"); diagnostic() }
+
+            // The camera stream: its switch is among the settings above; the login never leaves the tablet.
+            component(STREAM_STATUS, "sensor", "Camera stream status") { state(STREAM_STATUS); oneOf(STREAM_STATES); icon("mdi:cctv"); diagnostic() }
+            component(STREAM_VIEWERS, "sensor", "Camera stream viewers") { state(STREAM_VIEWERS); measurement(null, "viewers", 0); icon("mdi:account-eye"); diagnostic() }
 
             // Hardware only some tablets have: announced when this one has it, never created otherwise.
             if (TILT in info.sensors) component(TILT, "sensor", "Tilt") { state(TILT); measurement(null, "°", 0); icon("mdi:angle-acute"); diagnostic() }
@@ -459,6 +472,8 @@ object Discovery {
         put(PRESSURE, tenths(s.pressureHpa))
         put(AMBIENT_TEMPERATURE, tenths(s.ambientTempC))
         put(HUMIDITY, number(s.humidityPct?.let { Math.round(it) }))
+        put(STREAM_STATUS, s.streamState)
+        put(STREAM_VIEWERS, s.streamViewers)
     }
 
     /**

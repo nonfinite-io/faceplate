@@ -3,6 +3,9 @@ package com.homekiosk.ha
 import com.homekiosk.data.KioskSettings
 import com.homekiosk.data.ScreenOffMode
 import com.homekiosk.data.Sensitivity
+import com.homekiosk.data.StreamLens
+import com.homekiosk.data.StreamResolution
+import com.homekiosk.stream.StreamState
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -97,7 +100,10 @@ class DiscoveryTest {
         brightnessPct = 80, screensaverBrightnessPct = 5, screensaverTimerSec = 60, screenOffTimerSec = 600, volumePct = 40,
         url = "http://ha:8123/lovelace-wall/0", batteryPct = 100, batteryTempC = 24.3, plugged = true, illuminance = 123.46,
         ip = "192.168.1.50", wakeReason = "touch", appVersion = "1.2.3",
-        settings = KioskSettings(startUrl = "http://ha:8123/kitchen", haToken = "secret-token", mqttPassword = "secret-password", settingsPin = "4711", tabletTtsRate = 1.1f),
+        settings = KioskSettings(
+            startUrl = "http://ha:8123/kitchen", haToken = "secret-token", mqttPassword = "secret-password", settingsPin = "4711", tabletTtsRate = 1.1f,
+            streamEnabled = true, streamUser = "stream-user", streamPassword = "stream-password",
+        ),
         screenState = Discovery.SCREEN_AWAKE, brightnessNowPct = 64, soundLevelDb = 41.6, motionLevelPct = 7,
         batteryState = "charging", powerSource = "ac", batteryHealth = "good", batteryVolts = 4.1234,
         wifiSignalDbm = -58, wifiLinkMbps = 72, memoryFreeMb = 812, storageFreeGb = 11.26, uptimeSec = 3725, appUptimeSec = 59,
@@ -260,11 +266,11 @@ class DiscoveryTest {
     fun `secrets and the link's own settings never reach Home Assistant`() {
         val discovery = Discovery.payload(t, info).toString()
         val state = Discovery.statePayload(snapshot()).toString()
-        for (secret in listOf("secret-token", "secret-password", "4711")) {
+        for (secret in listOf("secret-token", "secret-password", "4711", "stream-user", "stream-password")) {
             assertFalse(state.contains(secret))
             assertFalse(discovery.contains(secret))
         }
-        for (key in listOf("pin", "settings_pin", "ha_token", "token", "mqtt_password", "mqtt_host", "mqtt_port", "mqtt_user", "mqtt_enabled", "device_id")) {
+        for (key in listOf("pin", "settings_pin", "ha_token", "token", "mqtt_password", "mqtt_host", "mqtt_port", "mqtt_user", "mqtt_enabled", "device_id", "stream_user", "stream_password")) {
             assertNull(key, SettingEntities.find(key))
             assertEquals(Command.Unknown(key, "x"), Discovery.parseCommand(key, "x"))
         }
@@ -294,6 +300,40 @@ class DiscoveryTest {
         assertEquals("Kitchen tablet", send("device_name", "Kitchen tablet")!!.deviceName)
         assertEquals("tts.google_en_com", send("tts_engine", "tts.google_en_com")!!.ttsEngine)
         assertNull(send("ha_url", "homeassistant"))
+        assertEquals(0.5f, send("settings_tap_x", "50")!!.settingsTapX, 0.0001f)
+        assertEquals(1f, send("settings_tap_y", "250")!!.settingsTapY, 0.0001f) // clamped to the entity's range
+        assertEquals(2, send("settings_taps", "2")!!.settingsTaps)
+        assertEquals(KioskSettings.SETTINGS_TAPS_MAX, send("settings_taps", "99")!!.settingsTaps)
+        assertNull(send("settings_taps", "two"))
+    }
+
+    @Test
+    fun `the camera stream has a switch, its settings and a status, and is typed where sliding makes no sense`() {
+        val cmps = Discovery.payload(t, info)["cmps"]!!.jsonObject
+        assertEquals("switch", cmps["camera_stream"]!!.jsonObject["p"]!!.jsonPrimitive.content)
+        assertEquals("box", cmps["stream_port"]!!.jsonObject["mode"]!!.jsonPrimitive.content)
+        assertEquals("slider", cmps["stream_fps"]!!.jsonObject["mode"]!!.jsonPrimitive.content)
+        assertEquals("slider", cmps["tablet_tts_rate"]!!.jsonObject["mode"]!!.jsonPrimitive.content)
+        assertEquals(Discovery.STREAM_STATES, cmps[Discovery.STREAM_STATUS]!!.jsonObject["options"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(StreamState.entries.map { it.key }, Discovery.STREAM_STATES)
+        val s = Discovery.statePayload(snapshot().copy(streamState = StreamState.STREAMING.key, streamViewers = 2))
+        assertEquals("ON", s["camera_stream"]!!.jsonPrimitive.content)
+        assertEquals("streaming", s[Discovery.STREAM_STATUS]!!.jsonPrimitive.content)
+        assertEquals(2, s[Discovery.STREAM_VIEWERS]!!.jsonPrimitive.content.toInt())
+        assertEquals("off", Discovery.statePayload(snapshot())[Discovery.STREAM_STATUS]!!.jsonPrimitive.content)
+
+        val base = KioskSettings()
+        fun send(key: String, payload: String): KioskSettings? = SettingEntities.find(key)!!.apply(base, Discovery.parseCommand(key, payload))
+        assertEquals(true, send("camera_stream", "ON")!!.streamEnabled)
+        assertEquals(false, send("stream_audio", "OFF")!!.streamAudio)
+        assertEquals(StreamResolution.SD, send("stream_resolution", "640 × 480")!!.streamResolution)
+        assertEquals(StreamLens.BACK, send("stream_lens", "Back")!!.streamLens)
+        assertEquals(30, send("stream_fps", "99")!!.streamFps) // clamped to the entity's range
+        assertEquals(2000, send("stream_bitrate", "2000")!!.streamBitrateKbps)
+        assertEquals(9554, send("stream_port", "9554")!!.streamPort)
+        assertEquals(0, send("stream_http_port", "0")!!.streamHttpPort)
+        assertEquals("cams/kitchen", send("stream_path", "cams/kitchen")!!.streamPath)
+        assertNull(send("stream_path", ""))
     }
 
     @Test

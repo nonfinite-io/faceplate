@@ -4,6 +4,8 @@ import com.homekiosk.data.KioskSettings
 import com.homekiosk.data.ScreenOffMode
 import com.homekiosk.data.Sensitivity
 import com.homekiosk.data.SpeechSource
+import com.homekiosk.data.StreamLens
+import com.homekiosk.data.StreamResolution
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.math.roundToInt
@@ -83,9 +85,9 @@ sealed class SettingEntity(val key: String, val name: String, val icon: String) 
  * movement and sound, kiosk mode). Changes go through the same settings store as the tablet's own settings page, so
  * both sides always show the same values.
  *
- * Left out on purpose: the settings PIN, the Home Assistant token and the MQTT password (secrets never travel over
- * MQTT), and the MQTT link's own switch, broker, port, user and device id (changing those over the link would cut it,
- * with no way back from Home Assistant).
+ * Left out on purpose: the settings PIN, the Home Assistant token, the MQTT password and the camera stream's user
+ * name and password (secrets never travel over MQTT), and the MQTT link's own switch, broker, port, user and device
+ * id (changing those over the link would cut it, with no way back from Home Assistant).
  */
 object SettingEntities {
     private inline fun <reified E : Enum<E>> choice(
@@ -127,6 +129,33 @@ object SettingEntities {
         SettingEntity.Toggle("motion_sensor", "Motion sensing", "mdi:motion-sensor", { it.motionSensor }) { s, v -> s.copy(motionSensor = v) },
         SettingEntity.Toggle("sound_sensor", "Sound sensing", "mdi:microphone-outline", { it.soundSensor }) { s, v -> s.copy(soundSensor = v) },
         SettingEntity.Toggle("camera_snapshots", "Camera pictures", "mdi:camera-front", { it.cameraSnapshots }) { s, v -> s.copy(cameraSnapshots = v) },
+        // Camera stream (the tablet as a network camera). It only runs once a user name and password are set on the tablet.
+        SettingEntity.Toggle("camera_stream", "Camera stream", "mdi:cctv", { it.streamEnabled }) { s, v -> s.copy(streamEnabled = v) },
+        SettingEntity.Toggle("stream_audio", "Camera stream sound", "mdi:microphone", { it.streamAudio }) { s, v -> s.copy(streamAudio = v) },
+        choice<StreamResolution>("stream_resolution", "Camera stream picture size", "mdi:aspect-ratio", { it.label }, { it.streamResolution }) { s, v -> s.copy(streamResolution = v) },
+        choice<StreamLens>("stream_lens", "Camera stream camera", "mdi:camera-flip", { it.label }, { it.streamLens }) { s, v -> s.copy(streamLens = v) },
+        SettingEntity.Range(
+            "stream_fps", "Camera stream frame rate", "mdi:filmstrip",
+            KioskSettings.STREAM_FPS_MIN.toDouble(), KioskSettings.STREAM_FPS_MAX.toDouble(), 1.0, "fps",
+            { it.streamFps.toDouble() },
+        ) { s, v -> s.copy(streamFps = v.roundToInt()) },
+        SettingEntity.Range(
+            "stream_bitrate", "Camera stream bit rate", "mdi:speedometer",
+            KioskSettings.STREAM_BITRATE_MIN.toDouble(), KioskSettings.STREAM_BITRATE_MAX.toDouble(), 50.0, "kbit/s",
+            { it.streamBitrateKbps.toDouble() },
+        ) { s, v -> s.copy(streamBitrateKbps = v.roundToInt()) },
+        SettingEntity.Range(
+            "stream_port", "Camera stream port", "mdi:lan",
+            KioskSettings.STREAM_PORT_MIN.toDouble(), KioskSettings.STREAM_PORT_MAX.toDouble(), 1.0, null,
+            { it.streamPort.toDouble() },
+        ) { s, v -> s.copy(streamPort = v.roundToInt()) },
+        SettingEntity.Range(
+            "stream_http_port", "Camera pictures port", "mdi:lan",
+            0.0, KioskSettings.STREAM_PORT_MAX.toDouble(), 1.0, null,
+            { it.streamHttpPort.toDouble() },
+        ) { s, v -> s.copy(streamHttpPort = v.roundToInt()) },
+        SettingEntity.Toggle("stream_onvif", "Camera stream ONVIF", "mdi:radar", { it.streamOnvif }) { s, v -> s.copy(streamOnvif = v) },
+        SettingEntity.Line("stream_path", "Camera stream path", "mdi:link-variant", { it.streamPath }) { s, v -> if (v.isEmpty()) null else s.copy(streamPath = v) },
         // Speech
         choice<SpeechSource>("speech_source", "Speech source", "mdi:account-voice", { it.label }, { it.speechSource }) { s, v -> s.copy(speechSource = v) },
         SettingEntity.Line("tts_engine", "Home Assistant speech engine", "mdi:account-voice", { it.ttsEngine }) { s, v -> s.copy(ttsEngine = v) },
@@ -136,6 +165,18 @@ object SettingEntities {
         SettingEntity.Line("tablet_tts_voice", "Tablet voice", "mdi:tablet", { it.tabletTtsVoice }) { s, v -> s.copy(tabletTtsVoice = v) },
         SettingEntity.Range("tablet_tts_rate", "Tablet speech rate", "mdi:speedometer", 0.5, 2.0, 0.1, null, { it.tabletTtsRate.toDouble() }) { s, v -> s.copy(tabletTtsRate = v.toFloat()) },
         SettingEntity.Range("tablet_tts_pitch", "Tablet speech pitch", "mdi:music-clef-treble", 0.5, 2.0, 0.1, null, { it.tabletTtsPitch.toDouble() }) { s, v -> s.copy(tabletTtsPitch = v.toFloat()) },
+        // The hidden taps that open the settings. Ten taps in the top-left corner open them whatever is set here.
+        SettingEntity.Range("settings_tap_x", "Settings tap spot from left", "mdi:gesture-tap", 0.0, 100.0, 1.0, "%", { it.settingsTapX * 100.0 }) { s, v ->
+            s.copy(settingsTapX = (v / 100).toFloat())
+        },
+        SettingEntity.Range("settings_tap_y", "Settings tap spot from top", "mdi:gesture-tap", 0.0, 100.0, 1.0, "%", { it.settingsTapY * 100.0 }) { s, v ->
+            s.copy(settingsTapY = (v / 100).toFloat())
+        },
+        SettingEntity.Range(
+            "settings_taps", "Settings taps", "mdi:gesture-double-tap",
+            KioskSettings.SETTINGS_TAPS_MIN.toDouble(), KioskSettings.SETTINGS_TAPS_MAX.toDouble(), 1.0, null,
+            { it.settingsTaps.toDouble() },
+        ) { s, v -> s.copy(settingsTaps = v.roundToInt()) },
         // Home Assistant and updates
         SettingEntity.Line("ha_url", "Home Assistant address", "mdi:home-assistant", { it.haUrl }) { s, v -> if (isPageUrl(v)) s.copy(haUrl = v) else null },
         SettingEntity.Line("update_url", "Update file address", "mdi:update", { it.updateUrl }) { s, v -> if (isPageUrl(v)) s.copy(updateUrl = v) else null },

@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
     private val device get() = graph.device
     private lateinit var web: KioskWebView
     private val cameraPermission = MutableStateFlow(false)
-    private val cornerTaps = CornerTapDetector()
+    private val settingsTaps = SettingsTapDetector()
     /** The microphone was asked for since wake on sound was last switched on: one question per switching on. */
     private var microphoneAsked = false
     private var swallowingGesture = false
@@ -64,9 +64,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
         cameraPermission.value = Permissions.granted(this, Manifest.permission.CAMERA)
         device.refreshPermissions()
+        // Android 17: the first load failed without the local network permission; now the dashboard can be reached.
+        if (results[Permissions.ACCESS_LOCAL_NETWORK] == true) web.reload()
     }
 
     private val host = object : KioskHost {
@@ -96,7 +98,7 @@ class MainActivity : ComponentActivity() {
 
         cameraPermission.value = Permissions.granted(this, Manifest.permission.CAMERA)
         device.refreshPermissions()
-        val soundWake = graph.settings.settings.value.microphoneWanted
+        val soundWake = graph.settings.settings.value.microphoneNeeded
         val wanted = Permissions.wanted(Build.VERSION.SDK_INT, soundWake).filterNot { Permissions.granted(this, it) }
         if (wanted.isNotEmpty()) {
             microphoneAsked = soundWake
@@ -121,19 +123,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        // Front camera: only while wake on movement or motion sensing is on (and permitted).
+        // Front camera: only while wake on movement or motion sensing is on (and permitted). While the camera stream
+        // runs it has the camera and feeds the movement detector itself.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                combine(graph.settings.settings.map { it.cameraWanted }, cameraPermission) { on, allowed -> on && allowed }
+                combine(graph.settings.settings.map { it.cameraWanted && !it.streamReady }, cameraPermission) { on, allowed -> on && allowed }
                     .distinctUntilChanged().collect { on ->
                         if (on) device.ambient.camera.bind(this@MainActivity) else device.ambient.camera.unbind()
                     }
             }
         }
-        // Microphone: asked for when wake on sound or sound sensing is switched on (here or from Home Assistant), not before.
+        // Microphone: asked for when wake on sound, sound sensing or the camera stream's sound is switched on (here or
+        // from Home Assistant), not before.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                graph.settings.settings.map { it.microphoneWanted }.distinctUntilChanged().collect { on ->
+                graph.settings.settings.map { it.microphoneNeeded }.distinctUntilChanged().collect { on ->
                     if (!on) {
                         microphoneAsked = false
                     } else if (!microphoneAsked && !Permissions.granted(this@MainActivity, Manifest.permission.RECORD_AUDIO)) {
@@ -178,6 +182,7 @@ class MainActivity : ComponentActivity() {
         device.screen.kioskVisible = true
         device.refreshPermissions()
         device.ambient.start()
+        device.onKioskVisible()
     }
 
     override fun onResume() {
@@ -206,14 +211,16 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * A tap on a dark / screensaver screen only wakes it; it isn't passed on to the page. Five taps in the top-left
-     * corner open the settings (also from maintenance mode, which otherwise ignores touches).
+     * A tap on a dark / screensaver screen only wakes it; it isn't passed on to the page. The hidden taps (a few on
+     * the spot from the settings, or ten in the top-left corner) open the settings, also from maintenance mode, which
+     * otherwise ignores touches.
      */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
             val awake = device.screen.state.value.phase == ScreenPhase.AWAKE
             val root = window.decorView
-            if (cornerTaps.tap(ev.x, ev.y, root.width, root.height, SystemClock.elapsedRealtime())) {
+            val s = graph.settings.settings.value
+            if (settingsTaps.tap(ev.x, ev.y, root.width, root.height, SystemClock.elapsedRealtime(), s.settingsTapX, s.settingsTapY, s.settingsTaps)) {
                 device.openSettings.value = true
             }
             swallowingGesture = !awake || (device.maintenanceMode.value && !device.openSettings.value)

@@ -47,6 +47,45 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun `the camera stream is off until switched on and needs its login`() {
+        val context = RuntimeEnvironment.getApplication()
+        val store = SettingsStore(context)
+        val fresh = store.settings.value
+        assertEquals(false, fresh.streamEnabled)
+        assertEquals(false, fresh.streamReady)
+        assertEquals(false, fresh.microphoneNeeded)
+        assertEquals(8554, fresh.streamPort)
+        assertEquals("live", fresh.streamPath)
+        assertEquals(true, fresh.streamOnvif) // part of the stream: nothing answers while the stream is off
+        store.update { it.copy(streamEnabled = true) }
+        assertEquals(false, store.settings.value.streamReady) // no user name and password yet: nothing is served
+        assertEquals(true, store.settings.value.microphoneNeeded) // its sound wants the microphone permission
+        store.update { it.copy(streamUser = "blue iris", streamPassword = " p:w ", streamResolution = StreamResolution.SD, streamLens = StreamLens.BACK, streamAudio = false) }
+        val again = SettingsStore(context).settings.value
+        assertEquals(true, again.streamReady)
+        assertEquals("blueiris", again.streamUser) // no spaces, colons or quotes in the name
+        assertEquals(" p:w ", again.streamPassword) // the password is kept exactly as typed
+        assertEquals(StreamResolution.SD, again.streamResolution)
+        assertEquals(StreamLens.BACK, again.streamLens)
+        assertEquals(false, again.microphoneNeeded)
+    }
+
+    @Test
+    fun `camera stream values are kept usable`() {
+        val s = KioskSettings(streamPort = 80, streamPath = " /cams/kitchen 1/ ", streamFps = 500, streamBitrateKbps = 1, streamHttpPort = 99).normalized()
+        assertEquals(8554, s.streamPort) // ports under 1024 belong to the system
+        assertEquals("cams/kitchen1", s.streamPath)
+        assertEquals(30, s.streamFps)
+        assertEquals(250, s.streamBitrateKbps)
+        assertEquals(8080, s.streamHttpPort)
+        assertEquals("live", KioskSettings(streamPath = " / ").normalized().streamPath)
+        assertEquals(0, KioskSettings(streamHttpPort = 0).normalized().streamHttpPort) // pictures over HTTP switched off
+        // The pictures need a port of their own.
+        assertEquals(8080, KioskSettings(streamPort = 9000, streamHttpPort = 9000).normalized().streamHttpPort)
+        assertEquals(8081, KioskSettings(streamPort = 8080, streamHttpPort = 8080).normalized().streamHttpPort)
+    }
+
+    @Test
     fun `values are clamped to their ranges`() {
         val s = KioskSettings(screenBrightness = 900, screensaverBrightness = -5, screenOffAfterSec = 1_000_000, mqttPort = 0, settingsPin = "12ab34", deviceId = " Office Tab! ").normalized()
         assertEquals(100, s.screenBrightness)
@@ -117,5 +156,24 @@ class SettingsStoreTest {
             assertEquals(86_400, s.screenOffAfterSec) // clamped as usual
         }
         assertEquals(false, store.stored().containsKey("unknownSetting"))
+    }
+
+    @Test
+    fun `the settings tap spot and tap count survive a restart and stay in range`() {
+        val context = RuntimeEnvironment.getApplication()
+        val store = SettingsStore(context)
+        assertEquals(0f, store.settings.value.settingsTapX) // the top-left corner, five taps, as it always was
+        assertEquals(0f, store.settings.value.settingsTapY)
+        assertEquals(5, store.settings.value.settingsTaps)
+        store.update { it.copy(settingsTapX = 0.8f, settingsTapY = 0.25f, settingsTaps = 2) }
+        val again = SettingsStore(context).settings.value
+        assertEquals(0.8f, again.settingsTapX)
+        assertEquals(0.25f, again.settingsTapY)
+        assertEquals(2, again.settingsTaps)
+        val odd = KioskSettings(settingsTapX = Float.NaN, settingsTapY = 7f, settingsTaps = 1).normalized()
+        assertEquals(0f, odd.settingsTapX)
+        assertEquals(1f, odd.settingsTapY)
+        assertEquals(KioskSettings.SETTINGS_TAPS_MIN, odd.settingsTaps)
+        assertEquals(KioskSettings.SETTINGS_TAPS_MAX, KioskSettings(settingsTaps = 50).normalized().settingsTaps)
     }
 }
