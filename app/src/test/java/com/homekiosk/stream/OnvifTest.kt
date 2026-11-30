@@ -38,9 +38,9 @@ class OnvifTest {
             "</wsse:UsernameToken></wsse:Security></s:Header>"
     }
 
-    private fun ask(action: String, header: String = "", path: String = OnvifService.MEDIA_PATH, ns: String = OnvifService.MEDIA_NS, from: String = "192.168.40.9"): HttpResponse? {
+    private fun ask(action: String, header: String = "", path: String = OnvifService.MEDIA_PATH, ns: String = OnvifService.MEDIA_NS, from: String = "192.168.1.9"): HttpResponse? {
         val body = "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\">$header<s:Body><$action xmlns=\"$ns\"/></s:Body></s:Envelope>"
-        return service.handle(HttpRequest("POST", path, mapOf("host" to "tablet:8080"), body.toByteArray(), from, "192.168.40.20"))
+        return service.handle(HttpRequest("POST", path, mapOf("host" to "tablet:8080"), body.toByteArray(), from, "192.168.1.20"))
     }
 
     private fun text(r: HttpResponse?) = String(r!!.body, Charsets.UTF_8)
@@ -57,7 +57,7 @@ class OnvifTest {
         assertEquals(200, time!!.code)
         assertTrue(text(time).contains("<tt:Year>2026</tt:Year>"))
         val caps = text(ask("GetCapabilities", path = OnvifService.DEVICE_PATH, ns = OnvifService.DEVICE_NS))
-        assertTrue(caps.contains("<tt:XAddr>http://192.168.40.20:8080/onvif/media_service</tt:XAddr>"))
+        assertTrue(caps.contains("<tt:XAddr>http://192.168.1.20:8080/onvif/media_service</tt:XAddr>"))
         assertNotNull(OnvifXml.parse(caps.toByteArray()))
     }
 
@@ -71,16 +71,16 @@ class OnvifTest {
         assertEquals(400, ask("GetStreamUri", token("other", "secret pw"))!!.code)
         val ok = ask("GetStreamUri", token("cam", "secret pw"))
         assertEquals(200, ok!!.code)
-        assertTrue(text(ok).contains("<tt:Uri>rtsp://192.168.40.20:8554/live</tt:Uri>"))
+        assertTrue(text(ok).contains("<tt:Uri>rtsp://192.168.1.20:8554/live</tt:Uri>"))
         assertFalse(text(ok).contains("secret"))
-        assertTrue(text(ask("GetSnapshotUri", token("cam", "secret pw", digest = false))).contains("<tt:Uri>http://192.168.40.20:8080/snapshot.jpg</tt:Uri>"))
+        assertTrue(text(ask("GetSnapshotUri", token("cam", "secret pw", digest = false))).contains("<tt:Uri>http://192.168.1.20:8080/snapshot.jpg</tt:Uri>"))
     }
 
     @Test
     fun `wrong logins lock the address out`() {
         repeat(3) { ask("GetProfiles", token("cam", "guess"), from = "10.0.0.66") }
         assertTrue(throttle.blocked("10.0.0.66"))
-        assertFalse(throttle.blocked("192.168.40.9"))
+        assertFalse(throttle.blocked("192.168.1.9"))
     }
 
     @Test
@@ -130,7 +130,7 @@ class OnvifTest {
     private fun event(body: String, path: String = OnvifService.EVENT_PATH, login: Boolean = true): HttpResponse? {
         val xml = "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:tev=\"${OnvifService.EVENT_NS}\" " +
             "xmlns:wsnt=\"http://docs.oasis-open.org/wsn/b-2\">${if (login) token("cam", "secret pw") else ""}<s:Body>$body</s:Body></s:Envelope>"
-        return service.handle(HttpRequest("POST", path, emptyMap(), xml.toByteArray(), "192.168.40.9", "192.168.40.20"))
+        return service.handle(HttpRequest("POST", path, emptyMap(), xml.toByteArray(), "192.168.1.9", "192.168.1.20"))
     }
 
     private fun subscribe(): String {
@@ -146,7 +146,7 @@ class OnvifTest {
     @Test
     fun `the event service is announced and needs the login`() {
         val caps = text(ask("GetCapabilities", path = OnvifService.DEVICE_PATH, ns = OnvifService.DEVICE_NS))
-        assertTrue(caps.contains("<tt:Events><tt:XAddr>http://192.168.40.20:8080/onvif/event_service</tt:XAddr>"))
+        assertTrue(caps.contains("<tt:Events><tt:XAddr>http://192.168.1.20:8080/onvif/event_service</tt:XAddr>"))
         assertTrue(caps.contains("<tt:WSPullPointSupport>true</tt:WSPullPointSupport>"))
         assertTrue(text(ask("GetServices", path = OnvifService.DEVICE_PATH, ns = OnvifService.DEVICE_NS)).contains(OnvifService.EVENT_NS))
         assertEquals(400, event("<tev:CreatePullPointSubscription/>", login = false)!!.code)
@@ -241,19 +241,19 @@ class OnvifTest {
 
     @Test
     fun `a search for cameras is answered with the ONVIF address`() {
-        val answer = OnvifDiscovery.answer(probe("<d:Types>dn:NetworkVideoTransmitter</d:Types>"), info, "192.168.40.20", "abcd", 1, 1)!!
+        val answer = OnvifDiscovery.answer(probe("<d:Types>dn:NetworkVideoTransmitter</d:Types>"), info, "192.168.1.20", "abcd", 1, 1)!!
         assertNotNull(OnvifXml.parse(answer.toByteArray()))
         assertTrue(answer.contains("<a:RelatesTo>uuid:1234</a:RelatesTo>"))
-        assertTrue(answer.contains("<d:XAddrs>http://192.168.40.20:8080/onvif/device_service</d:XAddrs>"))
+        assertTrue(answer.contains("<d:XAddrs>http://192.168.1.20:8080/onvif/device_service</d:XAddrs>"))
         assertTrue(answer.contains(info.uuid))
         assertTrue(answer.contains("onvif://www.onvif.org/name/Kitchen%20%3Ctablet%3E"))
-        assertNotNull(OnvifDiscovery.answer(probe(""), info, "192.168.40.20", "abcd", 1, 2))
+        assertNotNull(OnvifDiscovery.answer(probe(""), info, "192.168.1.20", "abcd", 1, 2))
     }
 
     @Test
     fun `a search for something else gets no answer`() {
-        assertNull(OnvifDiscovery.answer(probe("<d:Types>wsdp:Printer</d:Types>"), info, "192.168.40.20", "abcd", 1, 1))
-        assertNull(OnvifDiscovery.answer("M-SEARCH * HTTP/1.1\r\n\r\n".toByteArray(), info, "192.168.40.20", "abcd", 1, 1))
+        assertNull(OnvifDiscovery.answer(probe("<d:Types>wsdp:Printer</d:Types>"), info, "192.168.1.20", "abcd", 1, 1))
+        assertNull(OnvifDiscovery.answer("M-SEARCH * HTTP/1.1\r\n\r\n".toByteArray(), info, "192.168.1.20", "abcd", 1, 1))
         assertEquals(OnvifInfo.uuidFor("kitchen"), OnvifInfo.uuidFor("kitchen"))
     }
 }
