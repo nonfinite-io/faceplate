@@ -136,7 +136,7 @@ class OnvifTest {
     private fun subscribe(): String {
         val created = text(event("<tev:CreatePullPointSubscription><tev:InitialTerminationTime>PT2M</tev:InitialTerminationTime></tev:CreatePullPointSubscription>"))
         assertNotNull(OnvifXml.parse(created.toByteArray()))
-        val address = Regex("<wsa:Address>http://192\\.168\\.40\\.20:8080(/onvif/event_service/sub/[0-9a-f]+)</wsa:Address>").find(created)!!.groupValues[1]
+        val address = Regex("<wsa:Address>http://192\\.168\\.1\\.20:8080(/onvif/event_service/sub/[0-9a-f]+)</wsa:Address>").find(created)!!.groupValues[1]
         return address
     }
 
