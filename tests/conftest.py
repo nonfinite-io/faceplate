@@ -7,17 +7,17 @@ import pytest
 REPO = "ryanpie86/Android-Home-Kiosk"
 LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 ASSET = f"https://api.github.com/repos/{REPO}/releases/assets/1"
-STORE = "https://release-assets.example/homekiosk.apk"
+STORE = "https://release-assets.example/faceplate.apk"
 APK = b"not really an apk" * 1000
 
 
 def release_json(version="1.2.3", apk=APK, digest=True):
-    asset = {"name": f"homekiosk-{version}.apk", "url": ASSET, "size": len(apk)}
+    asset = {"name": f"faceplate-{version}.apk", "url": ASSET, "size": len(apk)}
     if digest:
         asset["digest"] = "sha256:" + hashlib.sha256(apk).hexdigest()
     return {
         "tag_name": f"v{version}",
-        "name": f"Home Kiosk {version}",
+        "name": f"faceplate {version}",
         "body": "What changed",
         "assets": [{"name": "SHA256SUMS", "url": "x", "size": 80}, asset],
     }

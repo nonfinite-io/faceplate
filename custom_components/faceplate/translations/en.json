@@ -1,0 +1,82 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "faceplate updates",
+        "description": "Home Assistant downloads each new faceplate release and hands it to the tablets over the LAN. A tablet needs its Home Assistant access token set to get it.",
+        "data": {
+          "repository": "GitHub repository",
+          "token": "GitHub token (optional)",
+          "interval_hours": "Check every"
+        },
+        "data_description": {
+          "repository": "owner/name of the repository whose releases hold faceplate-X.Y.Z.apk.",
+          "token": "Only for a private repository: a fine-grained personal access token limited to that repository with Contents: Read-only. Leave empty for a public repository.",
+          "interval_hours": "How often Home Assistant asks GitHub for a new release."
+        }
+      }
+    },
+    "error": {
+      "invalid_repository": "Write the repository as owner/name.",
+      "invalid_auth": "GitHub did not accept the token, or it may not read this repository.",
+      "not_found": "No release found. If the repository is private, add a token; otherwise check the name and that a release is published.",
+      "not_found_token": "No release found with this token. Check the repository name, that the token covers it, and that a release is published.",
+      "no_apk": "The newest release has no faceplate-X.Y.Z.apk.",
+      "cannot_connect": "Could not reach GitHub. Try again in a moment."
+    },
+    "abort": {
+      "single_instance_allowed": "faceplate updates is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "faceplate updates",
+        "data": {
+          "repository": "GitHub repository",
+          "token": "GitHub token (optional)",
+          "interval_hours": "Check every"
+        },
+        "data_description": {
+          "repository": "owner/name of the repository whose releases hold faceplate-X.Y.Z.apk.",
+          "token": "Only for a private repository: a fine-grained personal access token limited to that repository with Contents: Read-only. Leave empty for a public repository.",
+          "interval_hours": "How often Home Assistant asks GitHub for a new release."
+        }
+      }
+    },
+    "error": {
+      "invalid_repository": "Write the repository as owner/name.",
+      "invalid_auth": "GitHub did not accept the token, or it may not read this repository.",
+      "not_found": "No release found. If the repository is private, add a token; otherwise check the name and that a release is published.",
+      "not_found_token": "No release found with this token. Check the repository name, that the token covers it, and that a release is published.",
+      "no_apk": "The newest release has no faceplate-X.Y.Z.apk.",
+      "cannot_connect": "Could not reach GitHub. Try again in a moment."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "downloaded_version": {
+        "name": "Downloaded version"
+      },
+      "last_backup": {
+        "name": "Last settings backup"
+      },
+      "backup_count": {
+        "name": "Settings backups"
+      }
+    },
+    "button": {
+      "check_now": {
+        "name": "Check for new release"
+      },
+      "delete_backup": {
+        "name": "Delete selected backup"
+      }
+    },
+    "select": {
+      "backup_choice": {
+        "name": "Settings backup"
+      }
+    }
+  }
+}

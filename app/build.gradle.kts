@@ -9,7 +9,7 @@ val appVersion = (findProperty("appVersion") as String?)?.removePrefix("v") ?: "
 val appVersionCode = appVersion.split(".").map { it.toInt() }.let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
 
 android {
-    namespace = "com.homekiosk"
+    namespace = "io.nonfinite.faceplate"
     compileSdk {
         version = release(37) {
             minorApiLevel = 2
@@ -18,7 +18,7 @@ android {
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        applicationId = "com.homekiosk"
+        applicationId = "io.nonfinite.faceplate"
         // Fire OS 8 (Fire HD 10 of 2021 and 2023, once updated) is Android 11 = API 30; Fire OS 7 (the 2021 model as
         // shipped, the 2019 model) is Android 9 = API 28. Everything the app does exists from 28.
         minSdk = 28
