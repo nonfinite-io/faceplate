@@ -4,11 +4,11 @@
   "codeowners": ["@ryanpie86"],
   "config_flow": true,
   "dependencies": ["http"],
-  "documentation": "https://github.com/ryanpie86/Android-Home-Kiosk#updates",
+  "documentation": "https://github.com/nonfinite-io/faceplate#updates",
   "integration_type": "service",
   "iot_class": "cloud_polling",
-  "issue_tracker": "https://github.com/ryanpie86/Android-Home-Kiosk/issues",
+  "issue_tracker": "https://github.com/nonfinite-io/faceplate/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.6.0"
+  "version": "0.6.1"
 }

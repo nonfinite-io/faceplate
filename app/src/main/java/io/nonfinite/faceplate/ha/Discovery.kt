@@ -223,7 +223,7 @@ object Discovery {
         putJsonObject("o") {
             put("name", "faceplate")
             put("sw", info.swVersion)
-            put("url", "https://github.com/ryanpie86/Android-Home-Kiosk")
+            put("url", "https://github.com/nonfinite-io/faceplate")
         }
         put("qos", 1)
         putJsonObject("cmps") {

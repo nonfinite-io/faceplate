@@ -33,7 +33,7 @@ import tempfile
 import urllib.error
 import urllib.request
 
-REPO = "ryanpie86/Android-Home-Kiosk"
+REPO = "nonfinite-io/faceplate"
 APK_NAME = re.compile(r"^faceplate-(\d+\.\d+\.\d+)\.apk$")
 SECRET_LINE = re.compile(r"^faceplate_github_token:\s*[\"']?([^\"'\s#]+)")
 
