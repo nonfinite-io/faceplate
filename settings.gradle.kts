@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "HomeKiosk"
+rootProject.name = "Faceplate"
 include(":app")

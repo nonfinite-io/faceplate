@@ -1,17 +1,17 @@
-# Android Home Kiosk (Home Kiosk)
+# nonfinite faceplate
 
-A native Android kiosk app for the Fire HD 10 that shows one Home Assistant dashboard, full screen, all day, and does
+faceplate is a native Android kiosk app for the Fire HD 10 that shows one Home Assistant dashboard, full screen, all day, and does
 the handful of things a wall tablet needs: stays awake, dims and switches off on a timer, wakes when someone walks up
 or makes a sound,
 speaks what Home Assistant tells it to (with a Google voice, while the tablet itself stays offline), and shows up in
 Home Assistant as a device with switches, numbers, sensors, a camera and notify entities. No third-party kiosk browser,
 and no custom component needed: it uses Home Assistant's own MQTT discovery and its REST API (a small optional
-integration, installed through HACS, only fetches app updates). Built for an older, LAN-only Fire HD 10 that
+integration, installed through HACS, fetches app updates and keeps settings backups). Built for an older, LAN-only Fire HD 10 that
 never sees an Amazon update: Fire OS 7 (Android 9) is the floor, and the tablet only ever talks to Home Assistant and
 the broker (and, when you switch the camera stream on, to the recorder that logs in to it).
 
 ```
- Home Assistant                                       Fire HD 10 (Home Kiosk)
+ Home Assistant                                       Fire HD 10 (faceplate)
 ┌────────────────────────────┐   MQTT (Mosquitto)    ┌───────────────────────────────────┐
 │ MQTT integration           │◄─────────────────────►│ discovery, state, commands        │
 │  switch.<tablet>_screen    │                       │ ┌───────────────────────────────┐ │
@@ -40,16 +40,18 @@ the broker (and, when you switch the camera stream on, to the recorder that logs
 
 ## Install
 
-1. Build the APK (below) or take one from a release (`homekiosk-X.Y.Z.apk`) and install it:
+1. Build the APK (below) or take one from a release (`faceplate-X.Y.Z.apk`; the newest is always at
+   [releases/latest/download/faceplate.apk](https://github.com/ryanpie86/Android-Home-Kiosk/releases/latest/download/faceplate.apk))
+   and install it:
    ```bash
-   adb install homekiosk-X.Y.Z.apk
+   adb install faceplate-X.Y.Z.apk
    ```
    This is the only time adb is needed: later versions come through Home Assistant ([Updates](#updates)). Install
    a **release** APK, not the debug build from CI; only releases share a signing key, and Android only updates an
    app with an APK signed by the same key.
    On the Fire tablet: Settings → Device Options → Developer Options → ADB debugging on (tap the serial number
    seven times to see Developer Options).
-2. Open **Home Kiosk**, allow the **Camera**. Enter:
+2. Open **faceplate**, allow the **Camera**. Enter:
    - the dashboard address, e.g. `http://192.168.1.10:8123/lovelace-wall/0`;
    - a Home Assistant **long-lived access token** (profile → Security → Long-lived access tokens), for speech
      through a Home Assistant engine (optional if the tablet engine will speak). It is stored on the tablet, so make
@@ -59,7 +61,8 @@ the broker (and, when you switch the camera stream on, to the recorder that logs
    *Show the dashboard.*
 3. Log in to Home Assistant on the page once (tick *Keep me logged in*).
 4. Five taps in the top-left corner → **Settings**. The settings are grouped into tabs, listed down the left side
-   (*Dashboard*, *Screen*, *Wake & sensors*, *Home Assistant*, *Speech*, *Kiosk*, *Updates*, *About*). At the foot
+   (*Dashboard*, *Screen*, *Wake & sensors*, *Camera stream*, *Power saving*, *Home Assistant*, *Speech*, *Kiosk*,
+   *Backup & updates*, *About*). At the foot
    of a tab, **Load defaults for this section** (tap twice) puts that tab's settings back to how the app came. It
    never touches the access token, a password, the PIN, or the tablet's connection to Home Assistant (start page,
    address, MQTT link, device name and id), so the *Dashboard* and *Home Assistant* tabs have no such button:
@@ -71,7 +74,7 @@ the broker (and, when you switch the camera stream on, to the recorder that logs
    - **Kiosk → Battery → Allow**: keeps Fire OS from pausing the app. The row says *Unrestricted* once it is.
    - **Kiosk → Kiosk mode** (optional), then **Return to the kiosk → Allow**: Fire OS never lets another app be its
      home screen (no chooser, and its home settings page closes itself), so the app brings itself back instead. Allow
-     opens the tablet's Accessibility settings; there, under *Services*, switch *Home Kiosk: return to the kiosk* on.
+     opens the tablet's Accessibility settings; there, under *Services*, switch *faceplate: return to the kiosk* on.
      From then on the app opens after a restart and comes back whenever the Fire home screen shows. The Fire home
      screen can show for a moment first (up to a few seconds after the Home button), and the status bar and recent
      apps still work. The service only sees which app is in front, nothing on the screen. *Exit app* in Settings lets
@@ -79,11 +82,11 @@ the broker (and, when you switch the camera stream on, to the recorder that logs
 5. Full lock (optional, Fire OS allows it only with **no Amazon account** on the tablet: Settings → My Account →
    Deregister):
    ```bash
-   adb shell dpm set-device-owner com.homekiosk/.kiosk.KioskAdminReceiver
+   adb shell dpm set-device-owner io.nonfinite.faceplate/.kiosk.KioskAdminReceiver
    ```
    Then *Kiosk mode* on in Settings pins the app (lock task), skips the lock screen, keeps the screen on while
    charging, and *Reboot tablet* appears in Home Assistant. Undo with
-   `adb shell dpm remove-active-admin com.homekiosk/.kiosk.KioskAdminReceiver` (a factory reset otherwise).
+   `adb shell dpm remove-active-admin io.nonfinite.faceplate/.kiosk.KioskAdminReceiver` (a factory reset otherwise).
 
 The device appears in Home Assistant under Settings → Devices & services → MQTT within seconds, named after the
 tablet (change the name in Settings → MQTT link; entity ids follow it).
@@ -92,14 +95,14 @@ tablet (change the name in Settings → MQTT link; entity ids follow it).
 
 The app runs on any Android from 9 up to the newest. A few things differ from Fire OS:
 
-- **Android 17 and later** ask, when the app first opens, whether Home Kiosk may reach devices on the local network.
+- **Android 17 and later** ask, when the app first opens, whether faceplate may reach devices on the local network.
   Allow it: Home Assistant, the MQTT broker and the camera stream are all on the home network, and without it the
-  dashboard doesn't load. Later: the tablet's Settings → Apps → Home Kiosk → Permissions.
+  dashboard doesn't load. Later: the tablet's Settings → Apps → faceplate → Permissions.
 - **Android 13 and later** grey out the Accessibility switch (*Return to the kiosk*) and *Display over other apps*
-  for an app installed from a file: open the tablet's Settings → Apps → Home Kiosk, the ⋮ menu, *Allow restricted
+  for an app installed from a file: open the tablet's Settings → Apps → faceplate, the ⋮ menu, *Allow restricted
   settings*, then switch them on. An app installed with `adb install` usually isn't restricted.
 - **Kiosk mode** can simply be the home screen: Android asks which home app to use the first time Home is pressed
-  (pick Home Kiosk, *Always*). *Return to the kiosk* is only needed where the tablet doesn't offer that.
+  (pick faceplate, *Always*). *Return to the kiosk* is only needed where the tablet doesn't offer that.
 - **Full lock** (step 5) works on a tablet without accounts (remove the Google account first, add it back after if
   you want it).
 - **Updates** install without a prompt from Android 12 on, see [Updates](#updates).
@@ -315,28 +318,28 @@ the switches and the buttons publish to the tablet's command topics.
 The tablet updates itself from Home Assistant, so after the first install it never needs adb or a cable again.
 
 ```
- GitHub release ──(Home Kiosk integration)─► Home Assistant  config/homekiosk/
- homekiosk-1.2.3.apk                        homekiosk-1.2.3.apk + latest.json
-                                                   │  http://<ha>:8123/api/homekiosk/latest.json  (access token)
+ GitHub release ──(faceplate integration)─► Home Assistant  config/faceplate/
+ faceplate-1.2.3.apk                        faceplate-1.2.3.apk + latest.json
+                                                   │  http://<ha>:8123/api/faceplate/latest.json  (access token)
                                                    ▼
                                             tablet: update.<tablet>_app  ──Install──► downloads, checks, installs
 ```
 
-- **The tablet** asks Home Assistant for `/api/homekiosk/latest.json` every hour (and when *Check for update* is
+- **The tablet** asks Home Assistant for `/api/faceplate/latest.json` every hour (and when *Check for update* is
   pressed), and reports the installed and newest version as the **App** update entity. It appears under
   Settings → Updates in Home Assistant like any other update. *Install* (or the `update.install` action, from an
   automation if you want updates to apply by themselves at night) makes the tablet download the APK over the LAN,
-  check its SHA-256 against `latest.json` and that it is a newer Home Kiosk, and install it. The app restarts on the
+  check its SHA-256 against `latest.json` and that it is a newer faceplate, and install it. The app restarts on the
   new version with its settings and its Home Assistant login intact.
   The **Update status** sensor says in words what the updater last did or is waiting for.
-- **Nothing is public.** The files lie in `config/homekiosk/`, outside `www`, and the integration hands them out
+- **Nothing is public.** The files lie in `config/faceplate/`, outside `www`, and the integration hands them out
   only to a caller that is logged in to Home Assistant. The tablet uses its **long-lived access token** (Settings →
   Home Assistant in the app; the same one speech through Home Assistant uses). Without a token the tablet cannot
   update, and says so in *Update status*. The token is sent to Home Assistant's own address and nowhere else.
 - **Device owner** tablets install silently, and so do tablets on **Android 12 or later**, where an app may update
-  itself without a prompt (allow Home Kiosk under *Install unknown apps* once: Settings → Backup & updates → Allow in the
+  itself without a prompt (allow faceplate under *Install unknown apps* once: Settings → Backup & updates → Allow in the
   app). On Android 9 to 11 without device owner (Fire OS 7 and 8), Android shows its own "update this app?" prompt
-  on the tablet and someone has to tap *Update*; the first time it also asks to allow Home Kiosk under *Install
+  on the tablet and someone has to tap *Update*; the first time it also asks to allow faceplate under *Install
   unknown apps*.
 - **Signing**: Android refuses an update signed with a different key. Releases built by
   `.github/workflows/release.yml` all use the one key from `scripts/create-release-key.sh`. A tablet running a debug
@@ -346,74 +349,61 @@ The tablet updates itself from Home Assistant, so after the first install it nev
 
 ### Getting a release into Home Assistant
 
-The **Home Kiosk integration** in this repository (`custom_components/homekiosk`) downloads each release and serves
+The **faceplate integration** in this repository (`custom_components/faceplate`) downloads each release and serves
 it to the tablets. It is needed: Home Assistant has no other place that hands out a file only after a login.
 
 #### Installing the integration
 
-**With HACS** (a public repository): ⋮ → *Custom repositories*, add
-`https://github.com/ryanpie86/Android-Home-Kiosk` with type *Integration*, download **Home Kiosk** and restart Home
-Assistant. HACS installs from the newest release tag and cannot read a private repository.
+**With HACS**: ⋮ → *Custom repositories*, add
+`https://github.com/ryanpie86/Android-Home-Kiosk` with type *Integration*, download **faceplate** and restart Home
+Assistant. HACS installs from the newest release tag.
 
-**Without HACS** (a private repository), `scripts/homekiosk_fetch.py` installs it from the newest release:
+**Without HACS**, `scripts/faceplate_fetch.py` installs it from the newest release:
 
-1. Copy `scripts/homekiosk_fetch.py` to Home Assistant's config folder (`/config/homekiosk_fetch.py`).
-2. Add a GitHub token to `secrets.yaml`: `homekiosk_github_token: github_pat_…` (a fine-grained personal access
-   token limited to this repository with *Contents: Read-only*).
+1. Copy `scripts/faceplate_fetch.py` to Home Assistant's config folder (`/config/faceplate_fetch.py`).
+2. Only for a private copy of the repository: add a GitHub token to `secrets.yaml`,
+   `faceplate_github_token: github_pat_…` (a fine-grained personal access token limited to that repository with
+   *Contents: Read-only*).
 3. Add to `configuration.yaml`, then reload *Shell commands* (Developer tools → YAML) or restart:
    ```yaml
    shell_command:
-     homekiosk_fetch: "python3 /config/homekiosk_fetch.py {{ args | default('') }}"
+     faceplate_fetch: "python3 /config/faceplate_fetch.py {{ args | default('') }}"
    ```
-4. Run the `shell_command.homekiosk_fetch` action with `args: "--integration"` and restart Home Assistant. Run it
+4. Run the `shell_command.faceplate_fetch` action with `args: "--integration"` and restart Home Assistant. Run it
    again the same way to update the integration after a release that changed it.
 
-Copying `custom_components/homekiosk/` into `/config/custom_components/` by hand does the same.
+Copying `custom_components/faceplate/` into `/config/custom_components/` by hand does the same.
 
 #### Setting it up
 
-Settings → Devices & services → *Add integration* → **Home Kiosk**. The repository is filled in; give it the GitHub
+Settings → Devices & services → *Add integration* → **faceplate**. The repository is filled in; give it the GitHub
 token for a private repository (leave it empty for a public one) and pick how often to look (every 6 hours by
 default).
 
-Home Assistant then asks GitHub for the newest release, downloads `homekiosk-X.Y.Z.apk` into `config/homekiosk/`
+Home Assistant then asks GitHub for the newest release, downloads `faceplate-X.Y.Z.apk` into `config/faceplate/`
 (checking its size and GitHub's SHA-256), writes `latest.json`, removes the older APK and presses every tablet's
 *Check for update* button, so the new version shows up on the tablets' **App** update entities straight away. The
 tablets stay offline; only Home Assistant talks to GitHub.
 
-The integration adds a **Home Kiosk updates** service with two entities:
+The integration adds a **faceplate updates** service with two entities:
 
 - *Check for new release* (button): look now instead of at the next interval, e.g. right after publishing a release.
 - *Downloaded version* (sensor): the version waiting in Home Assistant for the tablets.
 
 *Configure* on the integration changes the repository, token or interval later. `hacs.json` and
-`custom_components/homekiosk/manifest.json` are checked by Home Assistant's hassfest in CI; raise `version` in
+`custom_components/faceplate/manifest.json` are checked by Home Assistant's hassfest in CI; raise `version` in
 `manifest.json` when the integration itself changes.
-
-#### Coming from 0.3.1 or older
-
-Up to 0.3.1 the files lay in `www/homekiosk/`, which Home Assistant serves as `/local/homekiosk/` to anyone who can
-reach it, without a login. To move over:
-
-1. Update every tablet to 0.3.2 or newer the old way (it is the last update read from `www`), and make sure each has
-   its access token set (Settings → Home Assistant in the app).
-2. Install or update the integration to 0.3.2 or newer and set it up as above.
-
-Once every tablet Home Assistant knows of reports 0.3.2 or newer, the integration deletes `latest.json` and the APK
-from `www/homekiosk/` (and the folder, if nothing else is in it) the next time it checks for a release. Until then
-it leaves them, so no tablet is cut off from its update. A `shell_command` that still runs an older
-`homekiosk_fetch.py` would put them back: replace the script with the current one.
 
 #### An APK you built yourself
 
 ```bash
-python3 scripts/homekiosk_fetch.py --apk homekiosk-1.2.3.apk --dest /Volumes/config/homekiosk
+python3 scripts/faceplate_fetch.py --apk faceplate-1.2.3.apk --dest /Volumes/config/faceplate
 ```
 
 writes the APK and `latest.json` into the folder the integration serves (here over the Samba add-on's share). The
 integration replaces it with the newest GitHub release when that has another version.
 
-`latest.json` is `{"version": "1.2.3", "apk": "homekiosk-1.2.3.apk", "sha256": "…", "notes": "…"}`; `apk` is a file
+`latest.json` is `{"version": "1.2.3", "apk": "faceplate-1.2.3.apk", "sha256": "…", "notes": "…"}`; `apk` is a file
 name beside it or a full URL. A server of your own works too: set its address under Settings → Backup & updates → *Update
 file* in the app. The access token only ever goes to Home Assistant's own address.
 
@@ -471,8 +461,8 @@ text.hallway_tablet_page` and `data.value: <url>`.
 
 Settings → **Backup & updates** in the app keeps the tablet's settings in Home Assistant and puts them back.
 
-- **Back up now** sends the settings to the Home Kiosk integration, which keeps them in
-  `config/homekiosk/backups/<device id>/` (the newest 20 of each tablet). **Back up automatically** (on by default)
+- **Back up now** sends the settings to the faceplate integration, which keeps them in
+  `config/faceplate/backups/<device id>/` (the newest 20 of each tablet). **Back up automatically** (on by default)
   does the same once a day, and only when a setting changed.
 - **Restore** lists what Home Assistant keeps, newest first; tap *Restore* twice on one and the settings apply at
   once. A new or reset tablet only needs the Home Assistant address and an access token typed in, then it can
@@ -480,15 +470,15 @@ Settings → **Backup & updates** in the app keeps the tablet's settings in Home
 - **No secrets in a backup.** The access token, the MQTT password, the settings PIN and any other password stay on
   the tablet and are never sent; a restore leaves the ones the tablet has untouched.
 - **Nothing is public.** Like the update files, the backups lie outside `www`, and the integration only answers a
-  caller with the access token (`/api/homekiosk/backups`). They are part of Home Assistant's own backups.
+  caller with the access token (`/api/faceplate/backups`). They are part of Home Assistant's own backups.
 - **Delete** next to a backup in the app's list (tap twice) removes it from Home Assistant. In Home Assistant
   itself, pick one in the integration's **Settings backup** select and press **Delete selected backup**, or call
-  the `homekiosk.delete_backup` action with the `device_id` and `name` (the file name) of a backup. Both need
+  the `faceplate.delete_backup` action with the `device_id` and `name` (the file name) of a backup. Both need
   integration 0.4.4.
 - **In Home Assistant** the integration shows a **Last settings backup** sensor (the time, with the tablet's name,
   app version and whether it was automatic) and a **Settings backups** sensor (how many are kept, per tablet).
   They follow each backup as it arrives (integration 0.4.2).
-- Needs the Home Kiosk integration 0.4.0 or newer in Home Assistant; with an older one the app says so.
+- Needs the faceplate integration 0.4.0 or newer in Home Assistant; with an older one the app says so.
 
 ## How it works
 
@@ -503,15 +493,15 @@ Settings → **Backup & updates** in the app keeps the tablet's settings in Home
   the last frame for the camera entity), `SoundDetector` (pure, tested: a sound is a loudness that stands out from a
   learned background) and `SoundWatcher` (`AudioRecord`, one loudness value per 100 ms, the audio itself discarded).
 - `ha/Discovery` (pure, tested) builds the MQTT device-discovery payload, the retained state JSON every entity reads
-  with `value_json.<key>`, and parses the commands; `ha/Topics` names the topics (`homekiosk/<device id>/…`);
+  with `value_json.<key>`, and parses the commands; `ha/Topics` names the topics (`faceplate/<device id>/…`);
   `ha/MqttBridge` (Eclipse Paho) connects with a last will, re-sends discovery when Home Assistant announces itself
   on `homeassistant/status`, publishes state (debounced, retained), motion events, camera frames, and runs commands.
   `ha/SettingEntities` (pure, tested) is the table of settings Home Assistant edits: each one's entity, state and
   how a command changes the settings.
   `ha/HaClient` (OkHttp) is the REST/WebSocket side: `tts_get_url`, `tts/engine/list`, `/api/config`;
   `ha/HaJson` (pure, tested) is its JSON.
-- `custom_components/homekiosk` is the Home Assistant side of updates: `release.py` reads GitHub's newest release
-  and writes `config/homekiosk/`, `http.py` serves that folder to logged-in callers, `coordinator.py` runs it on
+- `custom_components/faceplate` is the Home Assistant side of updates: `release.py` reads GitHub's newest release
+  and writes `config/faceplate/`, `http.py` serves that folder to logged-in callers, `coordinator.py` runs it on
   the interval, `config_flow.py` is the setup form. Its
   tests (`tests/`, `pytest`) run it inside a real Home Assistant against a fake GitHub.
 - `update/Updates` (pure, tested) reads `latest.json` and compares versions; `update/Updater` checks, downloads
@@ -566,3 +556,7 @@ Tabs, URL whitelists, a web admin page, installing other apps remotely, barcode 
 tablet, two-way audio, and the hundreds of
 options of a general-purpose kiosk browser. If Home Assistant can't do it with the entities above, it's probably not
 needed on a wall tablet.
+
+## License
+
+[MIT](LICENSE). Use it, change it, ship your own version.

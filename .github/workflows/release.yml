@@ -43,7 +43,10 @@ jobs:
         run: |
           ./gradlew --no-daemon testDebugUnitTest lintRelease assembleRelease -PappVersion="$VERSION"
           mkdir dist
-          cp app/build/outputs/apk/release/app-release.apk "dist/homekiosk-$VERSION.apk"
+          cp app/build/outputs/apk/release/app-release.apk "dist/faceplate-$VERSION.apk"
+          # The same file under a name that never changes, for a link to the newest version:
+          # https://github.com/<owner>/<repo>/releases/latest/download/faceplate.apk
+          cp "dist/faceplate-$VERSION.apk" dist/faceplate.apk
       - name: Publish release
         working-directory: dist
         env:
@@ -54,5 +57,5 @@ jobs:
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" --clobber -- *
           else
-            gh release create "$GITHUB_REF_NAME" --title "Home Kiosk $VERSION" --generate-notes -- *
+            gh release create "$GITHUB_REF_NAME" --title "faceplate $VERSION" --generate-notes -- *
           fi
