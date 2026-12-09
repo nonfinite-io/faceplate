@@ -41,7 +41,7 @@ the broker (and, when you switch the camera stream on, to the recorder that logs
 ## Install
 
 1. Build the APK (below) or take one from a release (`faceplate-X.Y.Z.apk`; the newest is always at
-   [releases/latest/download/faceplate.apk](https://github.com/ryanpie86/Android-Home-Kiosk/releases/latest/download/faceplate.apk))
+   [releases/latest/download/faceplate.apk](https://github.com/nonfinite-io/faceplate/releases/latest/download/faceplate.apk))
    and install it:
    ```bash
    adb install faceplate-X.Y.Z.apk
@@ -355,7 +355,7 @@ it to the tablets. It is needed: Home Assistant has no other place that hands ou
 #### Installing the integration
 
 **With HACS**: ⋮ → *Custom repositories*, add
-`https://github.com/ryanpie86/Android-Home-Kiosk` with type *Integration*, download **faceplate** and restart Home
+`https://github.com/nonfinite-io/faceplate` with type *Integration*, download **faceplate** and restart Home
 Assistant. HACS installs from the newest release tag.
 
 **Without HACS**, `scripts/faceplate_fetch.py` installs it from the newest release:
