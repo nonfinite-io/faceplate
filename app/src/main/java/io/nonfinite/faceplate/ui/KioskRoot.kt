@@ -15,11 +15,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -44,6 +47,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.nonfinite.faceplate.Graph
+import io.nonfinite.faceplate.backup.SettingsBackup
 import io.nonfinite.faceplate.data.KioskSettings
 import io.nonfinite.faceplate.screen.ScreenPhase
 import io.nonfinite.faceplate.web.KioskWebView
@@ -270,7 +274,14 @@ private fun PinDialog(onDismiss: () -> Unit, onPin: (String) -> Unit) {
     )
 }
 
-/** First run: where is the dashboard, how to reach Home Assistant's API and the broker. Everything but the address is optional. */
+/** How many backups the welcome page offers: the newest ones; the rest are on the settings page. */
+private const val WELCOME_BACKUPS_SHOWN = 5
+
+/**
+ * First run: where is the dashboard, how to reach Home Assistant's API and the broker. Everything but the address is
+ * optional. A tablet that was set up before (a reinstall, a replacement) can take its settings from a backup in Home
+ * Assistant instead: that needs the address and an access token, which a backup never holds.
+ */
 @Composable
 private fun WelcomeScreen(graph: Graph) {
     val settings by graph.settings.settings.collectAsStateWithLifecycle()
@@ -280,9 +291,14 @@ private fun WelcomeScreen(graph: Graph) {
     var token by remember(settings.haToken) { mutableStateOf("") }
     var mqttUser by remember(settings.mqttUser) { mutableStateOf(settings.mqttUser) }
     var mqttPassword by remember(settings.mqttPassword) { mutableStateOf("") }
+    val backups by graph.backups.state.collectAsStateWithLifecycle()
+    // Restore was chosen: the list of backups shows. The backup tapped once; a second tap restores it.
+    var restoring by remember { mutableStateOf(false) }
+    var confirming by remember { mutableStateOf<String?>(null) }
+    val urlOk = url.startsWith("http://") || url.startsWith("https://")
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
         Card(Modifier.widthIn(max = 600.dp).padding(24.dp)) {
-            Column(Modifier.padding(28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("faceplate", style = MaterialTheme.typography.headlineMedium)
                 Text(
                     "This tablet becomes a wall panel for your Home Assistant dashboard. Home Assistant finds it as a device over " +
@@ -328,9 +344,58 @@ private fun WelcomeScreen(graph: Graph) {
                         }
                         graph.device.loadStartUrl() // the web view may still show the previous page
                     },
-                    enabled = url.startsWith("http://") || url.startsWith("https://"),
+                    enabled = urlOk,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Show the dashboard") }
+                OutlinedButton(
+                    onClick = {
+                        // The address typed here is the one to ask; the dashboard address itself comes with the backup.
+                        graph.settings.update {
+                            it.copy(
+                                haUrl = KioskSettings.originOf(url), haToken = token.ifEmpty { it.haToken }, mqttUser = mqttUser,
+                                mqttPassword = mqttPassword.ifEmpty { it.mqttPassword },
+                            )
+                        }
+                        restoring = true
+                        confirming = null
+                        graph.backups.refresh()
+                    },
+                    enabled = urlOk && (token.isNotEmpty() || settings.haToken.isNotEmpty()) && !backups.busy,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(if (restoring) "Look for backups again" else "Restore a backup from Home Assistant") }
+                if (!restoring) {
+                    Text(
+                        "Set up before? With the address and an access token above, this tablet takes its settings from a backup " +
+                            "kept in Home Assistant. The MQTT password is not part of a backup: enter it above as well.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    val list = backups.list
+                    val status = when {
+                        backups.busy -> "Asking Home Assistant…"
+                        list == null -> backups.message.ifBlank { "The backups couldn't be listed." }
+                        list.isEmpty() -> "Home Assistant has no backups. It keeps them once the faceplate integration is installed there."
+                        else -> backups.message
+                    }
+                    if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    list.orEmpty().take(WELCOME_BACKUPS_SHOWN).forEach { info ->
+                        val id = "${info.device}/${info.name}"
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(SettingsBackup.describe(info, settings.deviceId), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            Button(
+                                onClick = {
+                                    if (confirming == id) {
+                                        confirming = null
+                                        graph.backups.restore(info)
+                                    } else {
+                                        confirming = id
+                                    }
+                                },
+                                enabled = !backups.busy,
+                            ) { Text(if (confirming == id) "Tap again to restore" else "Restore") }
+                        }
+                    }
+                }
             }
         }
     }
