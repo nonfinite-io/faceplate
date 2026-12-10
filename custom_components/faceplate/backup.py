@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 import json
 import os
 import re
+import shutil
 from typing import Any
 
 from aiohttp import web
@@ -50,6 +51,29 @@ def _save(folder: str, device: str, body: bytes, now: datetime) -> str:
     for old in sorted(f for f in os.listdir(target) if NAME.fullmatch(f))[:-BACKUPS_KEPT]:
         os.remove(os.path.join(target, old))
     return name
+
+
+def adopt_legacy_backups(legacy_folder: str, folder: str) -> int:
+    """Copies the backups the Home Kiosk integration kept, once: only while this one has none of its own.
+
+    The old files are read, never moved or removed, so the old integration and a tablet still on it carry on.
+    Returns how many backups were copied.
+    """
+    source, target = os.path.join(legacy_folder, BACKUP_FOLDER), os.path.join(folder, BACKUP_FOLDER)
+    if not os.path.isdir(source) or os.path.exists(target):
+        return 0
+    copied = 0
+    for device in sorted(os.listdir(source)):
+        if not DEVICE.fullmatch(device) or not os.path.isdir(os.path.join(source, device)):
+            continue
+        names = [name for name in os.listdir(os.path.join(source, device)) if NAME.fullmatch(name)]
+        if not names:
+            continue
+        os.makedirs(os.path.join(target, device), exist_ok=True)
+        for name in names:
+            shutil.copy2(os.path.join(source, device, name), os.path.join(target, device, name))
+            copied += 1
+    return copied
 
 
 def delete_backup(folder: str, device: str, name: str) -> bool:

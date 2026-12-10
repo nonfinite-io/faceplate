@@ -278,6 +278,32 @@ async def test_a_backup_from_before_the_rename_is_kept(hass, www, github, hass_c
     assert len(list((www / "backups" / "kitchen").iterdir())) == 1
 
 
+async def test_home_kiosk_backups_are_copied_once_and_left_in_place(hass, www, github, hass_client, tmp_path):
+    old = tmp_path / "homekiosk" / "backups" / "kitchen"
+    old.mkdir(parents=True)
+    body = json.dumps({**BACKUP, "app": "homekiosk"})
+    (old / "20261127-031500.json").write_text(body)
+    (old / "20261127-050633.json").write_text(body)
+    (old / "notes.txt").write_text("not a backup")
+    (tmp_path / "homekiosk" / "homekiosk-0.5.0.apk").write_bytes(b"apk")
+
+    entry = await _setup(hass)
+    client = await hass_client()
+
+    listed = (await (await client.get("/api/faceplate/backups")).json())["backups"]
+    assert [b["name"] for b in listed] == ["20261127-050633.json", "20261127-031500.json"]
+    assert sorted(f.name for f in (www / "backups" / "kitchen").iterdir()) == ["20261127-031500.json", "20261127-050633.json"]
+    assert sorted(f.name for f in old.iterdir()) == ["20261127-031500.json", "20261127-050633.json", "notes.txt"]
+    assert not (www / "homekiosk-0.5.0.apk").exists()
+
+    # A backup deleted here stays deleted: the copy happens only while faceplate has no backups of its own.
+    (www / "backups" / "kitchen" / "20261127-031500.json").unlink()
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert [f.name for f in (www / "backups" / "kitchen").iterdir()] == ["20261127-050633.json"]
+    assert len(list(old.iterdir())) == 3
+
+
 async def test_backups_refuse_what_is_not_a_backup(hass, www, github, hass_client, tmp_path):
     await _setup(hass)
     (tmp_path / "secrets.yaml").write_text("x: y")
