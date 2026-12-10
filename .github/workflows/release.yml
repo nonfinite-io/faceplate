@@ -30,7 +30,7 @@ jobs:
           KEYSTORE_B64: ${{ secrets.HOMEKIOSK_KEYSTORE_BASE64 }}
         run: |
           if [ -z "$KEYSTORE_B64" ]; then
-            echo "::error::Missing HOMEKIOSK_KEYSTORE_BASE64 secret (see README.md, Releases)."
+            echo "::error::Missing HOMEKIOSK_KEYSTORE_BASE64 secret (see docs/building.md, Releases)."
             exit 1
           fi
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
