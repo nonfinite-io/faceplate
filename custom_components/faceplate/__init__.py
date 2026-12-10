@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 
 import voluptuous as vol
@@ -12,10 +13,12 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
-from .backup import DEVICE, NAME, BackupFileView, BackupListView, BackupSaveView, delete_backup
-from .const import ATTR_DEVICE_ID, ATTR_NAME, BACKUP_FOLDER, DOMAIN, SERVICE_DELETE_BACKUP, SIGNAL_BACKUPS
+from .backup import DEVICE, NAME, BackupFileView, BackupListView, BackupSaveView, adopt_legacy_backups, delete_backup
+from .const import ATTR_DEVICE_ID, ATTR_NAME, BACKUP_FOLDER, DOMAIN, LEGACY_STORE_FOLDER, SERVICE_DELETE_BACKUP, SIGNAL_BACKUPS
 from .coordinator import FaceplateConfigEntry, FaceplateCoordinator
 from .http import UpdateFileView
+
+_LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = [Platform.BUTTON, Platform.SELECT, Platform.SENSOR]
 
@@ -26,6 +29,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: FaceplateConfigEntry) ->
     """Set up from the config entry."""
     coordinator = FaceplateCoordinator(hass, entry)
     await hass.async_add_executor_job(lambda: os.makedirs(coordinator.folder, exist_ok=True))
+    copied = await hass.async_add_executor_job(adopt_legacy_backups, hass.config.path(LEGACY_STORE_FOLDER), coordinator.folder)
+    if copied:
+        _LOGGER.info("Copied %d settings backups from the Home Kiosk integration; the originals are untouched", copied)
     if DOMAIN not in hass.data:  # a view stays registered for as long as Home Assistant runs
         hass.data[DOMAIN] = True
         # The backup list first: its address would also fit the update files' /api/faceplate/<file>.

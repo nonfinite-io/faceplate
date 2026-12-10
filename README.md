@@ -471,6 +471,9 @@ Settings → **Backup & updates** in the app keeps the tablet's settings in Home
   the tablet and are never sent; a restore leaves the ones the tablet has untouched.
 - **Nothing is public.** Like the update files, the backups lie outside `www`, and the integration only answers a
   caller with the access token (`/api/faceplate/backups`). They are part of Home Assistant's own backups.
+- **Coming from Home Kiosk.** The first time the faceplate integration starts it copies the backups in
+  `config/homekiosk/backups` into its own folder, so they show up in the app's restore list. The old files are
+  left where they are.
 - **Delete** next to a backup in the app's list (tap twice) removes it from Home Assistant. In Home Assistant
   itself, pick one in the integration's **Settings backup** select and press **Delete selected backup**, or call
   the `faceplate.delete_backup` action with the `device_id` and `name` (the file name) of a backup. Both need

@@ -25,6 +25,9 @@ MAX_BACKUP_BYTES = 256 * 1024
 # Sent when a tablet stored a backup, so the backup sensors read the folder again.
 SIGNAL_BACKUPS = "faceplate_backups_changed"
 
+# While the app was called Home Kiosk its integration kept everything in <config>/homekiosk.
+LEGACY_STORE_FOLDER = "homekiosk"
+
 SERVICE_DELETE_BACKUP = "delete_backup"
 ATTR_DEVICE_ID = "device_id"
 ATTR_NAME = "name"
