@@ -1,5 +1,12 @@
 # What it does
 
+| The dashboard, full screen | The screensaver with its clock |
+|---|---|
+| ![Dashboard](images/dashboard.png) | ![Screensaver](images/screensaver.png) |
+
+The pictures are renderings: the dashboard follows a real kitchen dashboard's layout, with illustrations in place of
+the camera pictures.
+
 | | |
 |---|---|
 | **Dashboard** | One start page (your dashboard) in a full-screen WebView: JavaScript, local storage (the Home Assistant login survives reboots), camera streams autoplay, no zoom, no browser chrome. Pull down from the top of the page to reload it. If the page can't load (Home Assistant restarting, Wi-Fi down) it says so and retries every 5 s to 60 s. A crashed renderer restarts the app. |
