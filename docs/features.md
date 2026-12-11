@@ -4,8 +4,7 @@
 |---|---|
 | ![Dashboard](images/dashboard.png) | ![Screensaver](images/screensaver.png) |
 
-The pictures are renderings: the dashboard follows a real kitchen dashboard's layout, with illustrations in place of
-the camera pictures.
+The pictures are renderings of a real kitchen dashboard, with real camera snapshots (license plate blurred).
 
 | | |
 |---|---|

@@ -24,8 +24,8 @@ and the tablet only ever talks to Home Assistant and the MQTT broker. No third-p
 
 ![faceplate on a Fire HD 10, showing a Home Assistant kitchen dashboard](docs/images/dashboard.png)
 
-<sub>A kitchen dashboard as faceplate shows it on a Fire HD 10. This is a rendering of a real dashboard's layout, with
-illustrations in place of the camera pictures.</sub>
+<sub>A kitchen dashboard as faceplate shows it on a Fire HD 10. This is a rendering of a real dashboard, with real camera
+snapshots (license plate blurred).</sub>
 
 ## Get started
 
